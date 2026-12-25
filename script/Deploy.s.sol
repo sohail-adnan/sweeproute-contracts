@@ -23,22 +23,66 @@ contract DeploySweepFactory is Script {
 
     error UnsupportedChainId(uint256 chainId);
     error MissingTestnetTokenConfig(uint256 chainId);
+    error ZeroFeeCollector();
+    error FeeCollectorMismatch(address provided, address confirmed);
+    error FeeCollectorNotAllowlisted(address collector);
+    error PostDeployAssertionFailed(string field);
 
     function run() external returns (SweepFactory factory) {
         address feeCollector = vm.envAddress("FEE_COLLECTOR");
+        address confirmCollector = vm.envAddress("CONFIRM_FEE_COLLECTOR");
+        address[] memory allowlist = vm.envAddress("ALLOWED_FEE_COLLECTORS", ",");
         bytes32 salt = vm.envOr("DEPLOY_SALT", bytes32(uint256(1)));
 
+        verifyPreDeploy(feeCollector, confirmCollector, allowlist);
         (address pinnedToken, uint8 pinnedDecimals) = _resolvePinnedToken(block.chainid);
 
         vm.startBroadcast();
         factory = new SweepFactory{salt: salt}(feeCollector, pinnedToken, pinnedDecimals);
         vm.stopBroadcast();
 
+        verifyPostDeploy(factory, feeCollector, pinnedToken, pinnedDecimals);
+
         console2.log("Chain ID:        ", block.chainid);
         console2.log("SweepFactory:    ", address(factory));
+        console2.log("Fee Collector:   ", feeCollector);
         console2.log("Pinned Token:    ", pinnedToken);
         console2.log("Pinned Decimals: ", pinnedDecimals);
         console2.logBytes32(factory.INIT_CODE_HASH());
+    }
+
+    function verifyPreDeploy(
+        address feeCollector,
+        address confirmCollector,
+        address[] memory allowlist
+    ) public pure {
+        if (feeCollector == address(0)) revert ZeroFeeCollector();
+        if (feeCollector != confirmCollector) revert FeeCollectorMismatch(feeCollector, confirmCollector);
+        bool allowed;
+        for (uint256 i = 0; i < allowlist.length; ++i) {
+            if (allowlist[i] == feeCollector) {
+                allowed = true;
+                break;
+            }
+        }
+        if (!allowed) revert FeeCollectorNotAllowlisted(feeCollector);
+    }
+
+    function verifyPostDeploy(
+        SweepFactory factory,
+        address expectedCollector,
+        address expectedToken,
+        uint8 expectedDecimals
+    ) public view {
+        if (factory.platformFeeCollector() != expectedCollector) {
+            revert PostDeployAssertionFailed("platformFeeCollector");
+        }
+        if (factory.pinnedToken() != expectedToken) {
+            revert PostDeployAssertionFailed("pinnedToken");
+        }
+        if (factory.pinnedDecimals() != expectedDecimals) {
+            revert PostDeployAssertionFailed("pinnedDecimals");
+        }
     }
 
     function _resolvePinnedToken(uint256 chainId) internal view returns (address token, uint8 decimals) {

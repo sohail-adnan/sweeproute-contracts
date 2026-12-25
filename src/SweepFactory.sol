@@ -39,6 +39,14 @@ contract DepositForwarder {
         IERC20(token).safeTransfer(to, amount);
     }
 
+    /// @notice Transfers `amount` of ERC-20 / BEP-20 `token` to `to`, returning false instead of reverting on issuer blacklist.
+    function tryFlushToken(address token, address to, uint256 amount) external returns (bool) {
+        if (msg.sender != factory) revert OnlyFactory();
+        if (amount == 0) return true;
+        (bool ok, bytes memory ret) = token.call(abi.encodeCall(IERC20.transfer, (to, amount)));
+        return ok && (ret.length == 0 || abi.decode(ret, (bool)));
+    }
+
     /// @notice Transfers `amount` of native ETH (Base) / BNB (BSC) to `to`.
     function flushNative(address to, uint256 amount) external {
         if (msg.sender != factory) revert OnlyFactory();
@@ -102,6 +110,10 @@ contract SweepFactory is ReentrancyGuard {
 
     /// @notice Immutable unit scaling factor `10 ** pinnedDecimals`.
     uint256 public immutable tokenScale;
+
+    /// @notice Pull-escrow balances for fee collectors whose direct transfer was blocked (e.g. issuer blacklist).
+    ///         Only the beneficiary address itself can claim these funds to an alternate address.
+    mapping(address => uint256) public pendingEscrow;
 
     // -------------------------------------------------------------------------
     // Types
@@ -204,6 +216,18 @@ contract SweepFactory is ReentrancyGuard {
         uint256 amount
     );
 
+    event FeeTransferDeferred(
+        address indexed forwarder,
+        address indexed beneficiary,
+        uint256 amount
+    );
+
+    event EscrowClaimed(
+        address indexed beneficiary,
+        address indexed to,
+        uint256 amount
+    );
+
     // -------------------------------------------------------------------------
     // Errors
     // -------------------------------------------------------------------------
@@ -218,6 +242,9 @@ contract SweepFactory is ReentrancyGuard {
     error PlatformBpsExceedsCap(uint16 provided, uint16 maxCap);
     error OperatorBpsExceedsCap(uint16 provided, uint16 maxCap);
     error OperatorFeeWithoutCollector();
+    error ZeroFeeTerms();
+    error ZeroOperatorFee();
+    error MinGrossRequired();
     error EmptyBalance(address forwarder);
     error BelowMinGross(uint256 grossAmount, uint256 minGrossAmount);
     error InsufficientForFees(uint256 grossAmount, uint256 totalFees);
@@ -225,6 +252,8 @@ contract SweepFactory is ReentrancyGuard {
     error InsufficientNetArrival(uint256 arrivedNet);
     error CannotRescuePinnedToken();
     error TokenDecimalsChanged(uint8 current, uint8 expected);
+    error NoPendingEscrow();
+    error EscrowPullFailed();
 
     // -------------------------------------------------------------------------
     // Constructor (Zero Admin Keys)
@@ -273,6 +302,15 @@ contract SweepFactory is ReentrancyGuard {
         }
         if (terms.operatorCollector == address(0) && terms.operatorFeeBps != 0) {
             revert OperatorFeeWithoutCollector();
+        }
+        if (terms.operatorCollector != address(0) && terms.operatorFeeBps == 0) {
+            revert ZeroOperatorFee();
+        }
+        if (terms.flatFeeUsdMicros == 0 && terms.platformFeeBps == 0) {
+            revert ZeroFeeTerms();
+        }
+        if (terms.minGrossAmount == 0) {
+            revert MinGrossRequired();
         }
     }
 
@@ -559,10 +597,23 @@ contract SweepFactory is ReentrancyGuard {
 
         DepositForwarder forwarder = DepositForwarder(payable(res.forwarder));
         if (res.platformFee > 0) {
-            forwarder.flushToken(pinnedToken, platformFeeCollector, res.platformFee);
+            if (!forwarder.tryFlushToken(pinnedToken, platformFeeCollector, res.platformFee)) {
+                // Collector blocked (e.g. issuer blacklist): pull into contract escrow so merchant is never trapped.
+                if (!forwarder.tryFlushToken(pinnedToken, address(this), res.platformFee)) {
+                    revert EscrowPullFailed();
+                }
+                pendingEscrow[platformFeeCollector] += res.platformFee;
+                emit FeeTransferDeferred(res.forwarder, platformFeeCollector, res.platformFee);
+            }
         }
         if (res.operatorFee > 0) {
-            forwarder.flushToken(pinnedToken, terms.operatorCollector, res.operatorFee);
+            if (!forwarder.tryFlushToken(pinnedToken, terms.operatorCollector, res.operatorFee)) {
+                if (!forwarder.tryFlushToken(pinnedToken, address(this), res.operatorFee)) {
+                    revert EscrowPullFailed();
+                }
+                pendingEscrow[terms.operatorCollector] += res.operatorFee;
+                emit FeeTransferDeferred(res.forwarder, terms.operatorCollector, res.operatorFee);
+            }
         }
 
         // Measure actual arrived balance on recipient to handle fee-on-transfer tokens honestly.
@@ -584,6 +635,16 @@ contract SweepFactory is ReentrancyGuard {
             res.operatorFee,
             arrivedNet
         );
+    }
+
+    /// @notice Allows a previously blocked fee collector to pull their deferred escrow to any alternate address.
+    function claimEscrow(address to) external nonReentrant returns (uint256 amount) {
+        if (to == address(0)) revert ZeroAddress();
+        amount = pendingEscrow[msg.sender];
+        if (amount == 0) revert NoPendingEscrow();
+        pendingEscrow[msg.sender] = 0;
+        IERC20(pinnedToken).safeTransfer(to, amount);
+        emit EscrowClaimed(msg.sender, to, amount);
     }
 
     function _ensureDeployed(
