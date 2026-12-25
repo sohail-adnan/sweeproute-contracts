@@ -12,6 +12,10 @@ jobs:
     steps:
       - name: Fresh checkout
         uses: actions/checkout@v4
+        with:
+          # Full history so verify_contracts.py can compare clause IDs
+          # against HEAD~1 and fail on a deleted/renamed clause.
+          fetch-depth: 0
 
       - name: Install Foundry (v1.11.0)
         run: |
@@ -51,4 +55,4 @@ jobs:
           forge test -vv
 
       - name: ci_verify_contract_clauses
-        run: python3 scripts/verify_contracts.py
+        run: python3 scripts/verify_contracts.py --base-ref HEAD~1
