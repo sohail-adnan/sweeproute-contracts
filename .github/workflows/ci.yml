@@ -61,8 +61,9 @@ jobs:
       - name: ci_rust_quality_gate
         run: python3 scripts/quality_gate.py
 
-      - name: ci_solidity_fmt
-        run: forge fmt --check
+      # No forge fmt on src/: reformatting changes solc metadata hash and
+      # therefore INIT_CODE_HASH/CREATE2 addresses. Solidity style is
+      # ratcheted by ci_rust_quality_gate file caps instead.
 
       - name: ci_verify_contract_clauses
         run: python3 scripts/verify_contracts.py --base-ref HEAD~1
