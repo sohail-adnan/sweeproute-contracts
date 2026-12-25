@@ -30,7 +30,7 @@
   - `C2.E1`: Salt commits `block.chainid`, `address(this)`, `recipient`, `operatorCollector`, `orderId`, `token`, `expectedDecimals`, `flatFeeUsdMicros`, `platformFeeBps`, `operatorFeeBps`, `minGrossAmount` → `test_GoldenVector_CrossRepoParity`, `test_ChainIdChangesDerivedSalt`
   - `C2.E2`: Changing `recipient`, `operatorFeeBps`, or `chainId` derives a distinct CREATE2 address → `test_CannotRedirectFundsFromSaltCommittedRecipient`, `test_OperatorFeeCannotBeBypassedBySweeper`, `test_ChainIdChangesDerivedSalt`
 - **Invariants:**
-  - `C2.I1`: `INIT_CODE_HASH == 0xde355437c7d5e960673f06dfd1f11cddb3d1e384aae87d1fcdcdf08cad7c3d12` matches Rust repos byte-for-byte → `test_GoldenVector_CrossRepoParity`
+  - `C2.I1`: `INIT_CODE_HASH == 0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072` matches Rust repos byte-for-byte → `test_GoldenVector_CrossRepoParity`
 - **Forbidden Outcomes:**
   - Funds can never be redirected away from the salt-committed `recipient` → `test_CannotRedirectFundsFromSaltCommittedRecipient`
   - A permissionless sweeper can never drop or lower the committed `operatorFeeBps` → `test_OperatorFeeCannotBeBypassedBySweeper`
