@@ -16,7 +16,7 @@
   - `C1.I1`: No owner, admin role, upgrade proxy, `selfdestruct`, `delegatecall`, policy signer, or price oracle exists in `src/SweepFactory.sol` → `ci_static_no_admin_or_oracle`
 - **Forbidden Outcomes:**
   - No owner/signer can raise effective fees, swap `pinnedToken`, change `platformFeeCollector`, or confiscate deposited funds → `ci_static_no_admin_or_oracle`, `test_ImmutableConstructorValuesCannotChange`
-- **Failure / Rollback:** Invalid constructor args revert deployment atomically; unauthorized `DepositForwarder` calls revert `OnlyFactory`.
+- **Failure / Rollback:** Invalid constructor args revert deployment atomically; unauthorized `DepositForwarder` calls revert `OnlyFactory`. → `test_C1_ConstructorAndForwarderFailureReverts`
 
 ---
 
@@ -34,7 +34,7 @@
 - **Forbidden Outcomes:**
   - Funds can never be redirected away from the salt-committed `recipient` → `test_CannotRedirectFundsFromSaltCommittedRecipient`
   - A permissionless sweeper can never drop or lower the committed `operatorFeeBps` → `test_OperatorFeeCannotBeBypassedBySweeper`
-- **Failure / Rollback:** Tampered terms target a different empty address and revert `EmptyBalance`, leaving original deposit untouched.
+- **Failure / Rollback:** Tampered terms target a different empty address and revert `EmptyBalance`, leaving original deposit untouched. → `test_C2_TamperedTermsRevertEmptyAndLeaveDepositUntouched`
 
 ---
 
@@ -52,7 +52,7 @@
 - **Forbidden Outcomes:**
   - Small payments (`$0.50`, `$1.01`) are never seized (merchant net is never zero on a successful sweep) → `test_SmallPaymentsNeverSeized`, `testFuzz_QuoteSplit_InvariantAndNeverSeizes`
   - Partial payments below `minGrossAmount` are never swept early (preventing double `$1` flat fee) → `test_PartialPaymentsBlockedUntilMinGrossReached`
-- **Failure / Rollback:** `sweep()` reverts `InsufficientForFees`, `BelowMinGross`, `BelowMinNet`, or `TokenDecimalsChanged`; `sweepMany()` emits `SweepSkipped` and leaves deposit balance untouched.
+- **Failure / Rollback:** `sweep()` reverts `InsufficientForFees`, `BelowMinGross`, `BelowMinNet`, or `TokenDecimalsChanged`; `sweepMany()` emits `SweepSkipped` and leaves deposit balance untouched. → `test_C3_FailureRevertsAndSweepManySkipped`
 
 ---
 
@@ -69,7 +69,7 @@
   - `C4.I1`: Non-reentrant (`ReentrancyGuard`) on `sweep`, `sweepMany`, `rescueWrongToken`, `rescueNative` → `test_ExactOnceSweep_SecondSweepRevertsEmpty`
 - **Forbidden Outcomes:**
   - A confirmed deposit can never be double-charged fees in the same or subsequent sweep → `test_ExactOnceSweep_SecondSweepRevertsEmpty`, `test_SweepMany_BatchCapAndFaultIsolationAndDuplicates`
-- **Failure / Rollback:** Empty/oversized batch reverts atomically; individual item failure rolls back only that item via `try this._executeSweepIsolated`.
+- **Failure / Rollback:** Empty/oversized batch reverts atomically; individual item failure rolls back only that item via `try this._executeSweepIsolated`. → `test_C4_BatchBoundsAndItemRollbackIsolation`
 
 ---
 
@@ -82,7 +82,7 @@
   - `C5.E2`: `pinnedToken` balance at the forwarder remains untouched → `test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked`
 - **Forbidden Outcomes:**
   - Rescuing `pinnedToken` to bypass fee splits is forbidden (`CannotRescuePinnedToken`) → `test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked`
-- **Failure / Rollback:** Reverts `CannotRescuePinnedToken` or `EmptyBalance` with zero state mutation.
+- **Failure / Rollback:** Reverts `CannotRescuePinnedToken` or `EmptyBalance` with zero state mutation. → `test_C5_RescueFailuresRevertWithoutMutation`
 
 ---
 
