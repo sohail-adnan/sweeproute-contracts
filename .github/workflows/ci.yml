@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fresh checkout
+        uses: actions/checkout@v4
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      - name: ci_static_no_admin_or_oracle
+        run: |
+          if grep -rnE "onlyOwner|Ownable|AccessControl|selfdestruct|delegatecall|upgradeTo|AggregatorV3Interface|POLICY_SIGNER|ecrecover" src/SweepFactory.sol; then
+            echo "FAIL: forbidden admin/oracle/upgrade/signer primitive found in src/SweepFactory.sol"
+            exit 1
+          fi
+          echo "OK: src/SweepFactory.sol contains zero admin/oracle/upgrade/signer primitives"
+
+      - name: ci_fresh_clone_forge_test
+        run: |
+          forge --version
+          forge build --sizes
+          forge test -vv
+
+      - name: ci_verify_contract_clauses
+        run: python3 scripts/verify_contracts.py

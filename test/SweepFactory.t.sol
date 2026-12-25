@@ -307,6 +307,7 @@ contract SweepFactoryTest is Test {
         items[0] = SweepFactory.SweepItem(t, 0);
         bytes memory calldataBytes = abi.encodeWithSelector(SweepFactory.sweepMany.selector, items);
 
+        assertEq(f.INIT_CODE_HASH(), bytes32(0xde355437c7d5e960673f06dfd1f11cddb3d1e384aae87d1fcdcdf08cad7c3d12));
         console2.log("GOLDEN_CHAIN_ID:", block.chainid);
         console2.log("GOLDEN_FACTORY:", address(f));
         console2.log("GOLDEN_TOKEN:", address(tok));
@@ -317,6 +318,173 @@ contract SweepFactoryTest is Test {
         console2.log("GOLDEN_DEPOSIT:", pred);
         console2.log("GOLDEN_CALLDATA:");
         console2.logBytes(calldataBytes);
+        assertEq(salt, keccak256(abi.encode(
+            uint256(8453),
+            address(f),
+            MERCHANT_A,
+            OPERATOR_COLLECTOR,
+            keccak256("golden-order-1"),
+            address(tok),
+            uint8(6),
+            uint32(1_000_000),
+            uint16(100),
+            uint16(200),
+            uint256(50_000_000)
+        )));
+        assertTrue(pred != address(0));
+        assertEq(bytes4(calldataBytes), SweepFactory.sweepMany.selector);
+    }
+
+    function test_CannotRedirectFundsFromSaltCommittedRecipient() public {
+        SweepFactory.DepositTerms memory committed = _baseTerms(
+            MERCHANT_A, OPERATOR_COLLECTOR, keccak256("redirect-test"), 1_000_000, 100, 200, 0
+        );
+        address dep = baseFactory.computeAddress(committed);
+        baseUsdc.mint(dep, 50_000_000);
+
+        SweepFactory.DepositTerms memory hijacked = _baseTerms(
+            MERCHANT_B, OPERATOR_COLLECTOR, keccak256("redirect-test"), 1_000_000, 100, 200, 0
+        );
+        address hijackedDep = baseFactory.computeAddress(hijacked);
+        assertTrue(hijackedDep != dep);
+        vm.expectRevert(abi.encodeWithSelector(SweepFactory.EmptyBalance.selector, hijackedDep));
+        baseFactory.sweep(SweepFactory.SweepItem(hijacked, 0));
+
+        assertEq(baseUsdc.balanceOf(dep), 50_000_000);
+        assertEq(baseUsdc.balanceOf(MERCHANT_B), 0);
+
+        baseFactory.sweep(SweepFactory.SweepItem(committed, 0));
+        assertEq(baseUsdc.balanceOf(MERCHANT_A), 47_500_000); // 50 - (1 + 0.5 + 1)
+        assertEq(baseUsdc.balanceOf(MERCHANT_B), 0);
+    }
+
+    function test_FeeCapsAndValidationGuards() public {
+        // Zero recipient
+        SweepFactory.DepositTerms memory badRec = _baseTerms(address(0), address(0), keccak256("g1"), 0, 0, 0, 0);
+        vm.expectRevert(SweepFactory.ZeroAddress.selector);
+        baseFactory.validateTerms(badRec);
+
+        // Wrong token
+        SweepFactory.DepositTerms memory badTok = _baseTerms(MERCHANT_A, address(0), keccak256("g2"), 0, 0, 0, 0);
+        badTok.token = address(wrongToken);
+        vm.expectRevert(abi.encodeWithSelector(SweepFactory.InvalidToken.selector, address(wrongToken), address(baseUsdc)));
+        baseFactory.validateTerms(badTok);
+
+        // Wrong expectedDecimals
+        SweepFactory.DepositTerms memory badDec = _baseTerms(MERCHANT_A, address(0), keccak256("g3"), 0, 0, 0, 0);
+        badDec.expectedDecimals = 18;
+        vm.expectRevert(abi.encodeWithSelector(SweepFactory.InvalidDecimals.selector, 18, 6));
+        baseFactory.validateTerms(badDec);
+
+        // Flat fee > $1.00 cap
+        SweepFactory.DepositTerms memory badFlat = _baseTerms(MERCHANT_A, address(0), keccak256("g4"), 1_000_001, 0, 0, 0);
+        vm.expectRevert(abi.encodeWithSelector(SweepFactory.FlatFeeExceedsCap.selector, 1_000_001, 1_000_000));
+        baseFactory.validateTerms(badFlat);
+
+        // Platform bps > 1.00% cap
+        SweepFactory.DepositTerms memory badPlat = _baseTerms(MERCHANT_A, address(0), keccak256("g5"), 0, 101, 0, 0);
+        vm.expectRevert(abi.encodeWithSelector(SweepFactory.PlatformBpsExceedsCap.selector, 101, 100));
+        baseFactory.validateTerms(badPlat);
+
+        // Operator bps > 15.00% cap
+        SweepFactory.DepositTerms memory badOp = _baseTerms(MERCHANT_A, OPERATOR_COLLECTOR, keccak256("g6"), 0, 0, 1_501, 0);
+        vm.expectRevert(abi.encodeWithSelector(SweepFactory.OperatorBpsExceedsCap.selector, 1_501, 1_500));
+        baseFactory.validateTerms(badOp);
+
+        // Operator bps > 0 without operatorCollector
+        SweepFactory.DepositTerms memory noOpCol = _baseTerms(MERCHANT_A, address(0), keccak256("g7"), 0, 0, 100, 0);
+        vm.expectRevert(SweepFactory.OperatorFeeWithoutCollector.selector);
+        baseFactory.validateTerms(noOpCol);
+
+        // Empty batch
+        SweepFactory.SweepItem[] memory empty = new SweepFactory.SweepItem[](0);
+        vm.expectRevert(SweepFactory.EmptyBatch.selector);
+        baseFactory.sweepMany(empty);
+
+        // Direct call to _executeSweepIsolated blocked
+        SweepFactory.DepositTerms memory ok = _baseTerms(MERCHANT_A, address(0), keccak256("g8"), 0, 0, 0, 0);
+        vm.expectRevert(SweepFactory.OnlySelf.selector);
+        baseFactory._executeSweepIsolated(SweepFactory.SweepItem(ok, 0));
+    }
+
+    function test_DirectForwarderAccessBlocked() public {
+        SweepFactory.DepositTerms memory terms = _baseTerms(MERCHANT_A, address(0), keccak256("fwd-only"), 1_000_000, 100, 0, 0);
+        address fwdAddr = baseFactory.deployForwarder(terms);
+        DepositForwarder fwd = DepositForwarder(payable(fwdAddr));
+        baseUsdc.mint(fwdAddr, 10_000_000);
+        vm.deal(fwdAddr, 1 ether);
+
+        vm.prank(MERCHANT_B);
+        vm.expectRevert(DepositForwarder.OnlyFactory.selector);
+        fwd.flushToken(address(baseUsdc), MERCHANT_B, 10_000_000);
+
+        vm.prank(MERCHANT_B);
+        vm.expectRevert(DepositForwarder.OnlyFactory.selector);
+        fwd.flushTokenBalance(address(baseUsdc), MERCHANT_B);
+
+        vm.prank(MERCHANT_B);
+        vm.expectRevert(DepositForwarder.OnlyFactory.selector);
+        fwd.flushNative(MERCHANT_B, 1 ether);
+    }
+
+    function test_ExactOnceSweep_SecondSweepRevertsEmpty() public {
+        SweepFactory.DepositTerms memory terms = _baseTerms(MERCHANT_A, OPERATOR_COLLECTOR, keccak256("once-1"), 1_000_000, 100, 100, 50_000_000);
+        address dep = baseFactory.computeAddress(terms);
+        baseUsdc.mint(dep, 50_000_000);
+
+        SweepFactory.SweepResult memory r1 = baseFactory.sweep(SweepFactory.SweepItem(terms, 0));
+        assertEq(r1.status, baseFactory.STATUS_SWEPT());
+        assertEq(baseUsdc.balanceOf(dep), 0);
+
+        vm.expectRevert(abi.encodeWithSelector(SweepFactory.EmptyBalance.selector, dep));
+        baseFactory.sweep(SweepFactory.SweepItem(terms, 0));
+    }
+
+    function test_SweepMany_FaultIsolationOnInvalidItem() public {
+        SweepFactory.DepositTerms memory bad = _baseTerms(MERCHANT_A, address(0), keccak256("iso-bad"), 1_000_000, 100, 0, 0);
+        bad.token = address(wrongToken);
+        SweepFactory.DepositTerms memory good = _baseTerms(MERCHANT_A, address(0), keccak256("iso-good"), 1_000_000, 100, 0, 0);
+        baseUsdc.mint(baseFactory.computeAddress(good), 20_000_000);
+
+        SweepFactory.SweepItem[] memory batch = new SweepFactory.SweepItem[](2);
+        batch[0] = SweepFactory.SweepItem(bad, 0);
+        batch[1] = SweepFactory.SweepItem(good, 0);
+
+        SweepFactory.SweepResult[] memory results = baseFactory.sweepMany(batch);
+        assertEq(results[0].status, baseFactory.STATUS_FAILED());
+        assertEq(results[1].status, baseFactory.STATUS_SWEPT());
+        assertEq(baseUsdc.balanceOf(MERCHANT_A), 18_800_000); // 20 - (1 + 0.2)
+    }
+
+    function test_MinNetAmountFloorRevertsBelowMinNet() public {
+        SweepFactory.DepositTerms memory terms = _baseTerms(MERCHANT_A, address(0), keccak256("minnet-1"), 1_000_000, 100, 0, 0);
+        address dep = baseFactory.computeAddress(terms);
+        baseUsdc.mint(dep, 10_000_000); // net = 8_900_000
+
+        vm.expectRevert(abi.encodeWithSelector(SweepFactory.BelowMinNet.selector, 8_900_000, 9_000_000));
+        baseFactory.sweep(SweepFactory.SweepItem(terms, 9_000_000));
+        assertEq(baseUsdc.balanceOf(dep), 10_000_000);
+    }
+
+    function test_ImmutableConstructorValuesCannotChange() public view {
+        assertEq(baseFactory.platformFeeCollector(), PLATFORM_COLLECTOR);
+        assertEq(baseFactory.pinnedToken(), address(baseUsdc));
+        assertEq(baseFactory.pinnedDecimals(), 6);
+        assertEq(baseFactory.tokenScale(), 1_000_000);
+
+        assertEq(bscFactory.platformFeeCollector(), PLATFORM_COLLECTOR);
+        assertEq(bscFactory.pinnedToken(), address(bscUsdt));
+        assertEq(bscFactory.pinnedDecimals(), 18);
+        assertEq(bscFactory.tokenScale(), 1e18);
+    }
+
+    function test_ChainIdChangesDerivedSalt() public {
+        SweepFactory.DepositTerms memory t = _baseTerms(MERCHANT_A, OPERATOR_COLLECTOR, keccak256("chain-salt"), 1_000_000, 100, 200, 0);
+        vm.chainId(8453);
+        bytes32 sBase = baseFactory.deriveSalt(t);
+        vm.chainId(84532);
+        bytes32 sSepolia = baseFactory.deriveSalt(t);
+        assertTrue(sBase != sSepolia);
     }
 
     function testFuzz_QuoteSplit_InvariantAndNeverSeizes(
