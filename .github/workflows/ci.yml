@@ -54,5 +54,8 @@ jobs:
           forge build --sizes
           forge test -vv
 
+      - name: ci_relayer_anvil_e2e_probe
+        run: python3 relayer/test_relayer_e2e.py
+
       - name: ci_verify_contract_clauses
         run: python3 scripts/verify_contracts.py --base-ref HEAD~1
