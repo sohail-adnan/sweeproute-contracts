@@ -353,7 +353,21 @@ contract SweepFactory is ReentrancyGuard {
         if (flatFeeUsdMicros > MAX_PLATFORM_FLAT_USD_MICROS) {
             revert FlatFeeExceedsCap(flatFeeUsdMicros, MAX_PLATFORM_FLAT_USD_MICROS);
         }
-        return (uint256(flatFeeUsdMicros) * tokenScale) / USD_MICROS_SCALE;
+        if (flatFeeUsdMicros == 0) return 0;
+        // C7.E2 (issue #3): round up so a non-zero flat fee is never zeroed
+        // by token decimals below the USD-micros scale; the agreed minimum
+        // is 1 smallest token unit. Exact whenever the division is exact
+        // (always for 6- and 18-decimal v1 tokens).
+        uint256 scaled = uint256(flatFeeUsdMicros) * tokenScale;
+        return scaled / USD_MICROS_SCALE + (scaled % USD_MICROS_SCALE == 0 ? 0 : 1);
+    }
+
+    /// @notice Basis-point fee rounded up to the 1-unit minimum (C7.E2):
+    ///         a non-zero bps charge on a non-zero amount never rounds to 0.
+    function _ceilBpsFee(uint256 amount, uint16 feeBps) private pure returns (uint256) {
+        if (amount == 0 || feeBps == 0) return 0;
+        uint256 product = amount * feeBps;
+        return product / BPS_DENOMINATOR + (product % BPS_DENOMINATOR == 0 ? 0 : 1);
     }
 
     function quoteSplit(
@@ -378,13 +392,17 @@ contract SweepFactory is ReentrancyGuard {
 
         q.grossAmount = amount;
         q.platformFlatFee = computeFlatFee(flatFeeUsdMicros);
-        q.platformBpsFee = (amount * platformFeeBps) / BPS_DENOMINATOR;
+        q.platformBpsFee = _ceilBpsFee(amount, platformFeeBps);
         q.platformFee = q.platformFlatFee + q.platformBpsFee;
-        q.operatorFee = (amount * operatorFeeBps) / BPS_DENOMINATOR;
+        q.operatorFee = _ceilBpsFee(amount, operatorFeeBps);
 
         uint256 totalFees = q.platformFee + q.operatorFee;
+        // C7.E2 (issue #3): zero-fee terms are refused, never quoted as a
+        // successful zero-fee split (validateTerms also reverts on sweep).
+        bool zeroFeeTerms = (flatFeeUsdMicros == 0 && platformFeeBps == 0)
+            || (operatorCollector != address(0) && operatorFeeBps == 0);
         // Strict safety rule: NEVER seize 100% of a deposit. Merchant must receive > 0.
-        if (amount == 0 || totalFees >= amount) {
+        if (amount == 0 || zeroFeeTerms || totalFees >= amount) {
             q.netAmount = 0;
             q.sweepable = false;
         } else {
