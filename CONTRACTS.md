@@ -169,3 +169,23 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   re-derived in CI → `test_GoldenVector_HardcodedRustParity`
 - **Forbidden:** parity claimed from recomputing the same formula in Solidity
   → `test_GoldenVector_HardcodedRustParity`
+
+## Factory Amendment 2026-12-25 (Sohail) — binding on Muse and Antigravity
+
+- This file and every user story in this repository are contractually
+  binding on both builders, Muse and Antigravity. Neither may weaken a
+  clause, a checker, or a gate to make work pass, including by omission.
+- Factory lanes: synchronous line (`lane:sync`) carries ready work in merge
+  order; asynchronous line (`lane:async`) carries blockers and never stops
+  the synchronous line; a synchronous blocker that cannot be fixed moves to
+  dead letter (`lane:dead-letter`); a remediation agent
+  (`lane:remediation`, including Antigravity via
+  `antigravity-remediation`) repairs it; if remediation cannot fix it, the
+  code is discarded, feedback is recorded on the issue, and the user story
+  is rebuilt fresh.
+- Every story: contract clause first, failing production-path test second,
+  fix third, one pull request per issue, independent re-audit before merge,
+  testnet only, no `[OPEN]` removal without proof at the exact head.
+- Gates are machine-enforced in CI (formatting, Clippy, cargo deny/audit,
+  quality ratchet, contract checker). A red gate blocks Done; claimed fixed
+  is not fixed.
