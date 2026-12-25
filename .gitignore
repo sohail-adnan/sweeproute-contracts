@@ -4,4 +4,3 @@ broadcast/
 .env
 *.local
 .DS_Store
-lib/

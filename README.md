@@ -1,15 +1,23 @@
 # sweeproute-contracts (MIT)
 
-Public, verifiable, non-custodial smart contracts for **Base (ERC-20 / ETH)** and **BNB Smart Chain (BEP-20 / BNB)**.
+Immutable, zero-admin, zero-oracle, non-custodial CREATE2 sweep contracts for v1 stablecoins:
+- **Base Mainnet (8453):** Circle USDC (`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, 6 decimals)
+- **BNB Smart Chain (56):** Binance-Peg USDT (`0x55d398326f99059fF775485246999027B3197955`, 18 decimals)
 
-- `src/SweepFactory.sol` — Counterfactual CREATE2 `DepositForwarder` + `SweepFactory` built on **OpenZeppelin v5.3.0** (`SafeERC20`, `ReentrancyGuard`, `Ownable2Step`, `Create2`, `EIP712`, `ECDSA`).
-- Default fee: **`$1.00 USDT/USDC + 1.0%`** (dynamic decimals: `1e6` on Base 6-dec, `1e18` on BSC 18-dec).
-- Immutable caps: `MAX_PLATFORM_FLAT_USD_MICROS = 1_000_000` (`$1.00`), `MAX_PLATFORM_FEE_BPS = 100` (`1.00%`), `MAX_OPERATOR_FEE_BPS = 1_500` (`15.00%`).
-- Zero-gas cloud overrides via EIP-712 `FeePolicy`, with permissionless fallback to on-chain defaults if all clouds are unreachable.
-- Verified `INIT_CODE_HASH`: `0xe36f04ca5250ef9eccb0265ec3cc53c7d73fa215fb5f42790704b23cce5067de` (`solc 0.8.24`, `paris`, optimizer `200`).
+## Security Guarantees (Issue #1 Audit Fixes)
+- **No small-payment seizure:** sweeps strictly require `grossAmount >= minGrossAmount` and `netAmount > 0`.
+- **No operator-fee bypass:** `chainId`, `factory`, `recipient`, `operatorCollector`, `orderId`, `token`, `expectedDecimals`, `flatFeeUsdMicros`, `platformFeeBps`, `operatorFeeBps`, and `minGrossAmount` are ALL committed in the `CREATE2` salt.
+- **No owner confiscation / no raw cloud signer key:** `platformFeeCollector`, `pinnedToken`, and `pinnedDecimals` are `immutable`; zero post-deploy registry, oracle, or signer powers.
+- **Wrong-token / accidental native rescue:** `rescueWrongToken()` and `rescueNative()` send 100% straight to `terms.recipient`; rescuing `pinnedToken` reverts.
+- **Batch cap & fault isolation:** `sweepMany()` capped at `MAX_BATCH_SIZE = 50`.
+- **Fee-on-transfer & mutable decimals guard:** checks `decimals() == pinnedDecimals` at sweep time and reports actual arrived recipient balance delta.
+- **Vendored reproducible build:** OpenZeppelin `v5.3.0` and `forge-std` vendored under `lib/` — fresh clones run `forge test` with zero extra steps.
 
-## Run Tests & Deploy
+## Verified `INIT_CODE_HASH`
+`0xde355437c7d5e960673f06dfd1f11cddb3d1e384aae87d1fcdcdf08cad7c3d12` (`solc 0.8.24`, `evm_version = "paris"`, optimizer `200` runs).
+
+## Test & Deploy
 ```bash
 forge test -vv
-forge script script/Deploy.s.sol:DeploySweepFactory --rpc-url base_sepolia --broadcast
+FEE_COLLECTOR=0xYourMultisig forge script script/Deploy.s.sol:DeploySweepFactory --rpc-url base --broadcast --verify
 ```
