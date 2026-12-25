@@ -169,3 +169,9 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   re-derived in CI → `test_GoldenVector_HardcodedRustParity`
 - **Forbidden:** parity claimed from recomputing the same formula in Solidity
   → `test_GoldenVector_HardcodedRustParity`
+
+### C12. Rust baseline is machine-enforced, not advisory
+- **Ensures:** `C12.E1`: rustfmt, clippy pedantic-selected with warnings denied, cargo-deny (licences/advisories/bans/sources), cargo-audit, locked dependencies and pinned toolchain/MSRV run in CI on every PR → `ci_rust_quality_gate`
+- **Forbidden:** `C12.E2`: new production `unsafe`, `unwrap`, `expect`, `panic!`, `todo!`, oversized modules or duplicated blocks beyond the frozen ratchet baseline → `ci_rust_quality_gate`
+- **Invariants:** `C12.I1`: quality baseline counts and file-line caps only ratchet down; raising them requires explicit owner approval in the commit message → `ci_rust_quality_gate`
+- **Failure/Rollback:** `C12.F1`: a quality-gate failure blocks merge; fix code or split modules, never weaken the gate to fit the change → `ci_rust_quality_gate`
