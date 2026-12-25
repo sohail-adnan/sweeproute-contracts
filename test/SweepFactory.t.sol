@@ -305,6 +305,124 @@ contract SweepFactoryTest is Test {
         assertEq(baseUsdc.balanceOf(MERCHANT_A), res.netAmount);
     }
 
+    /// @notice C7.E2 / C7.F2 (issue #3): tiny bps/flat fees round up to the
+    ///         1-unit minimum instead of zero; dust that cannot pay the
+    ///         minimum and still leave net > 0 is refused untouched.
+    function test_FeeRoundingNeverZeroesPlatformOrOperator() public {
+        // Quote path: 1 bp of 5_000 units is exactly 0.5 units for both
+        // platform and operator; floor rounding would zero both fees.
+        SweepFactory.Quote memory q = baseFactory.quoteSplit(5_000, 0, 1, OPERATOR_COLLECTOR, 1);
+        assertTrue(q.sweepable);
+        assertEq(q.platformBpsFee, 1);
+        assertEq(q.platformFee, 1);
+        assertEq(q.operatorFee, 1);
+        assertEq(q.netAmount, 4_998);
+        assertEq(q.platformFee + q.operatorFee + q.netAmount, 5_000);
+
+        // Zero-fee terms are refused by the quote, never a zero-fee split.
+        SweepFactory.Quote memory zeroPlat = baseFactory.quoteSplit(100_000, 0, 0, address(0), 0);
+        assertFalse(zeroPlat.sweepable);
+        assertEq(zeroPlat.netAmount, 0);
+        SweepFactory.Quote memory zeroOp = baseFactory.quoteSplit(100_000, 0, 100, OPERATOR_COLLECTOR, 0);
+        assertFalse(zeroOp.sweepable);
+        assertEq(zeroOp.netAmount, 0);
+
+        // Flat fee on a low-decimals token: $0.000001 on a 2-dec token is
+        // 0.0001 units; it must round up to the 1-unit minimum, not zero.
+        MockToken twoDec = new MockToken("TwoDec", 2, false);
+        SweepFactory twoDecFactory = new SweepFactory(PLATFORM_COLLECTOR, address(twoDec), 2);
+        assertEq(twoDecFactory.computeFlatFee(1), 1);
+        SweepFactory.Quote memory flatQ = twoDecFactory.quoteSplit(100, 1, 0, address(0), 0);
+        assertTrue(flatQ.sweepable);
+        assertEq(flatQ.platformFlatFee, 1);
+        assertEq(flatQ.platformFee, 1);
+        assertEq(flatQ.netAmount, 99);
+
+        // Production sweep path: the same dust amounts actually pay out.
+        SweepFactory.DepositTerms memory dust = _baseTerms(
+            MERCHANT_A, OPERATOR_COLLECTOR, keccak256("dust-fee"), 0, 1, 1, 5_000
+        );
+        address dustDep = baseFactory.computeAddress(dust);
+        baseUsdc.mint(dustDep, 5_000);
+        SweepFactory.SweepResult memory dustRes = baseFactory.sweep(SweepFactory.SweepItem(dust, 0));
+        assertEq(dustRes.status, baseFactory.STATUS_SWEPT());
+        assertEq(dustRes.platformFee, 1);
+        assertEq(dustRes.operatorFee, 1);
+        assertEq(dustRes.netAmount, 4_998);
+        assertEq(baseUsdc.balanceOf(PLATFORM_COLLECTOR), 1);
+        assertEq(baseUsdc.balanceOf(OPERATOR_COLLECTOR), 1);
+        assertEq(baseUsdc.balanceOf(MERCHANT_A), 4_998);
+
+        // Dust too small to pay both minimums and leave net > 0 is refused
+        // with the balance untouched, then sweeps after a top-up.
+        SweepFactory.DepositTerms memory tiny = _baseTerms(
+            MERCHANT_B, OPERATOR_COLLECTOR, keccak256("tiny-fee"), 0, 100, 1_500, 1
+        );
+        address tinyDep = baseFactory.computeAddress(tiny);
+        baseUsdc.mint(tinyDep, 2);
+        vm.expectRevert(abi.encodeWithSelector(SweepFactory.InsufficientForFees.selector, 2, 2));
+        baseFactory.sweep(SweepFactory.SweepItem(tiny, 0));
+        assertEq(baseUsdc.balanceOf(tinyDep), 2);
+
+        SweepFactory.SweepItem[] memory batch = new SweepFactory.SweepItem[](1);
+        batch[0] = SweepFactory.SweepItem(tiny, 0);
+        SweepFactory.SweepResult[] memory batchRes = baseFactory.sweepMany(batch);
+        assertEq(batchRes[0].status, baseFactory.STATUS_INSUFFICIENT_FOR_FEES());
+        assertEq(baseUsdc.balanceOf(tinyDep), 2);
+
+        baseUsdc.mint(tinyDep, 98);
+        SweepFactory.SweepResult memory tinyRes = baseFactory.sweep(SweepFactory.SweepItem(tiny, 0));
+        assertEq(tinyRes.status, baseFactory.STATUS_SWEPT());
+        assertEq(tinyRes.platformFee, 1);
+        assertEq(tinyRes.operatorFee, 15);
+        assertEq(tinyRes.netAmount, 84);
+        assertEq(tinyRes.platformFee + tinyRes.operatorFee + tinyRes.netAmount, 100);
+    }
+
+    /// @notice C7.E2 / C7.I1 (issue #3): across all amounts/bps within caps,
+    ///         a sweepable quote never has a zero charged fee and always
+    ///         splits the gross exactly.
+    function testFuzz_QuoteSplit_FeeRoundingNeverZero(
+        uint96 amount,
+        uint32 flatMicros,
+        uint16 platformBps,
+        uint16 operatorBps,
+        bool hasOperator
+    ) public view {
+        flatMicros = uint32(bound(flatMicros, 0, baseFactory.MAX_PLATFORM_FLAT_USD_MICROS()));
+        platformBps = uint16(bound(platformBps, 0, baseFactory.MAX_PLATFORM_FEE_BPS()));
+        operatorBps = uint16(bound(operatorBps, 0, baseFactory.MAX_OPERATOR_FEE_BPS()));
+        address operatorCollector = hasOperator ? OPERATOR_COLLECTOR : address(0);
+        if (!hasOperator) operatorBps = 0;
+
+        SweepFactory.Quote memory q = baseFactory.quoteSplit(
+            amount, flatMicros, platformBps, operatorCollector, operatorBps
+        );
+
+        bool zeroFeeTerms = (flatMicros == 0 && platformBps == 0)
+            || (hasOperator && operatorBps == 0);
+        if (q.sweepable) {
+            assertFalse(zeroFeeTerms);
+            assertGt(q.platformFee, 0);
+            assertGt(q.netAmount, 0);
+            assertEq(q.platformFee + q.operatorFee + q.netAmount, amount);
+            if (flatMicros > 0) assertGt(q.platformFlatFee, 0);
+            if (platformBps > 0) assertGt(q.platformBpsFee, 0);
+            if (hasOperator) assertGt(q.operatorFee, 0);
+            // Rounding is up by less than one unit, never down to zero and
+            // never more than the exact fee plus the 1-unit minimum.
+            assertLe(q.platformBpsFee, (uint256(amount) * platformBps) / 10_000 + 1);
+            assertLe(q.operatorFee, (uint256(amount) * operatorBps) / 10_000 + 1);
+        } else {
+            assertEq(q.netAmount, 0);
+            // Refusal only for a stated reason: empty, zero-fee terms, or
+            // fees would leave no positive merchant net.
+            assertTrue(
+                amount == 0 || zeroFeeTerms || q.platformFee + q.operatorFee >= amount
+            );
+        }
+    }
+
     function test_BlacklistedCollectorDoesNotTrapMerchant() public {
         SweepFactory.DepositTerms memory terms = _baseTerms(
             MERCHANT_A, OPERATOR_COLLECTOR, keccak256("bl-1"), 1_000_000, 100, 200, 50_000_000
