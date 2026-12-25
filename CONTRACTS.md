@@ -96,3 +96,76 @@
 ## External / Out-of-Scope Pre-Production Gates (Not Claimed Done)
 - Live Base Sepolia / BSC Testnet deployment & on-chain E2E balance verification.
 - Independent third-party smart contract security audit before mainnet TVL.
+
+
+---
+
+## Owner Amendment 2026-12-25 (Sohail, via Muse re-audit) — binding
+
+This amendment is owner-approved contract text. It supersedes any earlier clause or
+"External Gate" that conflicts with it. Rules:
+
+1. **No weakening by omission.** A known blocker without a clause is a contract
+   defect. Every blocker below is now a clause. Moving a clause to External
+   Gates, deleting it, or rewording it to match current defective behaviour
+   requires explicit owner approval in the commit message.
+2. **OPEN clauses block Done.** Each clause below is marked `[OPEN]` until its
+   named test/probe exists, asserts the clause (not merely exists by name),
+   and passes in CI at the exact commit. Issue #1 cannot close while any
+   `[OPEN]` clause remains in this file.
+3. **Verifier honesty.** `scripts/verify_contracts.py` must count only real
+   tests (`#[test]` in Rust, `function test` in Solidity, named CI steps that
+   execute a probe), must fail on an `[OPEN]` clause whose test is missing,
+   and must number/map Failure/Rollback lines like every other clause.
+   Name-existence alone is not proof.
+4. **Contract before code.** For each clause: write/keep the clause first,
+   then the failing test, then the fix. Do not edit the clause to fit the fix.
+
+### C7. Fee floor — platform and operator cannot be zeroed by terms `[OPEN]`
+- **Requires:** `C7.R1`: terms with `flatFeeUsdMicros = 0 AND platformFeeBps = 0`
+  are rejected on-chain, OR owner records explicit integrator-only enforcement
+  here with the integrator check named → `test_ZeroFeeTermsRejected`
+- **Ensures:** `C7.E1`: every successful sweep pays platform > 0 and, when
+  `operatorCollector != address(0)`, operator > 0 → `test_SweepAlwaysPaysPlatformAndOperator`
+- **Forbidden:** a zero-fee invoice on the official factory → `test_ZeroFeeTermsRejected`
+- **Failure/Rollback:** `C7.F1`: invalid terms revert before any funds move
+  → `test_ZeroFeeTermsRejected`
+
+### C8. Blacklist / paused-token escape `[OPEN]`
+- **Ensures:** `C8.E1`: if platform/operator/recipient transfer is blocked by
+  the token issuer, merchant funds are never permanently trapped; a documented
+  escape (skip-with-escrow or alternate collector) exists, OR owner accepts
+  the risk in writing here → `test_BlacklistedCollectorDoesNotTrapMerchant`
+- **Forbidden:** whole sweep bricked forever by one blacklisted payee
+  → `test_BlacklistedCollectorDoesNotTrapMerchant`
+- **Failure/Rollback:** `C8.F1`: blocked payee leaves funds recoverable, never
+  seized → `test_PausedTokenSweepLeavesFundsRecoverable`
+
+### C9. Deploy ceremony for immutable collector `[OPEN]`
+- **Requires:** `C9.R1`: deploy script refuses a `FEE_COLLECTOR` not on an
+  explicit allowlist / confirmed twice, and asserts post-deploy collector,
+  token and decimals on-chain → `ci_deploy_ceremony_probe`
+- **Forbidden:** typo'd immutable collector deployed silently
+  → `ci_deploy_ceremony_probe`
+- **Failure/Rollback:** `C9.F1`: failed assertion aborts before the factory is
+  announced/used → `ci_deploy_ceremony_probe`
+- Stale `OWNER` / `FEE_POLICY_SIGNER` entries must be removed from `.env.example`.
+
+### C10. Partial payments and repeat payments `[OPEN]`
+- **Ensures:** `C10.E1`: `minGrossAmount = 0` cannot cause repeated flat fees
+  on instalments (enforced minimum or expected-amount commitment)
+  → `test_PartialPaymentsPayFlatFeeOnce`
+- **Ensures:** `C10.E2`: a second payment to a swept address has documented,
+  tested fee behaviour → `test_SecondPaymentFeeBehaviour`
+- **Forbidden:** flat fee charged twice for one order
+  → `test_PartialPaymentsPayFlatFeeOnce`
+
+### C11. Real adversarial and parity evidence `[OPEN]`
+- **Invariants:** `C11.I1`: non-reentrancy is proven by an actual reentrancy
+  attack test (replaces the current C4.I1 mapping, which has no attack)
+  → `test_ReentrancyAttackFails`
+- **Ensures:** `C11.E1`: golden vector asserts hardcoded expected deposit
+  address and `sweepMany` calldata bytes derived from the Rust implementation,
+  re-derived in CI → `test_GoldenVector_HardcodedRustParity`
+- **Forbidden:** parity claimed from recomputing the same formula in Solidity
+  → `test_GoldenVector_HardcodedRustParity`
