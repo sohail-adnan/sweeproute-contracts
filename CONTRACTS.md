@@ -30,7 +30,7 @@
   - `C2.E1`: Salt commits `block.chainid`, `address(this)`, `recipient`, `operatorCollector`, `orderId`, `token`, `expectedDecimals`, `flatFeeUsdMicros`, `platformFeeBps`, `operatorFeeBps`, `minGrossAmount` → `test_GoldenVector_CrossRepoParity`, `test_ChainIdChangesDerivedSalt`
   - `C2.E2`: Changing `recipient`, `operatorFeeBps`, or `chainId` derives a distinct CREATE2 address → `test_CannotRedirectFundsFromSaltCommittedRecipient`, `test_OperatorFeeCannotBeBypassedBySweeper`, `test_ChainIdChangesDerivedSalt`
 - **Invariants:**
-  - `C2.I1`: `INIT_CODE_HASH == 0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072` matches Rust repos byte-for-byte → `test_GoldenVector_CrossRepoParity`
+  - `C2.I1`: `INIT_CODE_HASH == 0x81eab3d4a2ea1996eb21a07ec2db2f1771fd9819abbb88cc568e9cd35657e7dd` is the contracts-repo pinned value (changed by the issue #3 fee-rounding fix); the Rust repos still pin the previous hash, so cross-repo byte-for-byte parity is UNPROVEN until sweeproute-cloud and sweeproute-node re-pin this exact value and their golden-vector tests pass (see the still-open C11) → `test_GoldenVector_CrossRepoParity`
 - **Forbidden Outcomes:**
   - Funds can never be redirected away from the salt-committed `recipient` → `test_CannotRedirectFundsFromSaltCommittedRecipient`
   - A permissionless sweeper can never drop or lower the committed `operatorFeeBps` → `test_OperatorFeeCannotBeBypassedBySweeper`
@@ -127,9 +127,29 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   here with the integrator check named → `test_ZeroFeeTermsRejected`
 - **Ensures:** `C7.E1`: every successful sweep pays platform > 0 and, when
   `operatorCollector != address(0)`, operator > 0 → `test_SweepAlwaysPaysPlatformAndOperator`
+- **Ensures:** `C7.E2`: fee rounding never makes a charged fee zero (issue #3).
+  The agreed minimum for every non-zero fee component (flat fee, platform
+  bps, operator bps) is 1 smallest token unit: each such component rounds
+  up to at least 1 unit, so a sweepable `quoteSplit` always has
+  `platformFee >= 1` and, when `operatorCollector != address(0)`,
+  `operatorFee >= 1`. A quote whose terms charge no platform fee
+  (`flatFeeUsdMicros = 0 AND platformFeeBps = 0`) or name an operator
+  collector with `operatorFeeBps = 0` is refused (`sweepable == false`,
+  `netAmount == 0`), never returned as a successful zero-fee split
+  → `test_FeeRoundingNeverZeroesPlatformOrOperator`,
+  `testFuzz_QuoteSplit_FeeRoundingNeverZero`
+- **Invariants:** `C7.I1`: for all amounts and fee inputs within caps, a
+  sweepable quote satisfies `platformFee + operatorFee + netAmount == gross`
+  exactly with `netAmount > 0`; a non-sweepable quote has `netAmount == 0`
+  → `testFuzz_QuoteSplit_FeeRoundingNeverZero`
 - **Forbidden:** a zero-fee invoice on the official factory → `test_ZeroFeeTermsRejected`
 - **Failure/Rollback:** `C7.F1`: invalid terms revert before any funds move
   → `test_ZeroFeeTermsRejected`
+- **Failure/Rollback:** `C7.F2`: a dust deposit whose rounded-up fees would
+  leave `netAmount == 0` is refused (`sweep` reverts `InsufficientForFees`,
+  `sweepMany` skips it) with the deposit balance untouched, and sweeps
+  normally paying platform and operator > 0 once topped up
+  → `test_FeeRoundingNeverZeroesPlatformOrOperator`
 
 ### C8. Blacklist / paused-token escape `[OPEN]`
 - **Ensures:** `C8.E1`: if platform/operator/recipient transfer is blocked by
