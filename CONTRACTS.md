@@ -210,6 +210,22 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
 - **Invariants:** `C11.I1`: non-reentrancy is proven by an actual reentrancy
   attack test (replaces the current C4.I1 mapping, which has no attack)
   → `test_ReentrancyAttackFails`
+- **Invariants:** `C11.I2`: every externally callable, state-changing
+  `SweepFactory` entry point (`sweep`, `sweepMany`, `claimEscrow`,
+  `rescueWrongToken`, `rescueNative`, `deployForwarder`) is attacked
+  reentrantly from malicious token, recipient, and collector contracts
+  during transfer and native `receive()` hooks; `ReentrancyGuard` blocks
+  reentry into all five guarded paths (`sweep`, `sweepMany`, `claimEscrow`,
+  `rescueWrongToken`, `rescueNative`), `deployForwarder` is idempotent and
+  harmless, balances are exact to the unit for merchant, platform, and
+  operator with no double sweep/claim/rescue (issue #8)
+  → `test_Reentrancy_SweepAllPathsBlockedAndExactBalances`,
+  `test_Reentrancy_SweepManyAllPathsBlockedAndExactBalances`,
+  `test_Reentrancy_ClaimEscrowAllPathsBlockedAndExactBalances`,
+  `test_Reentrancy_RescueWrongTokenAllPathsBlockedAndExactBalances`,
+  `test_Reentrancy_RescueNativeAllPathsBlockedAndExactBalances`,
+  `test_Reentrancy_DeployForwarderSameAndFreshTermsHarmless`,
+  `test_Reentrancy_BubbledRevertInTryFlushFallsBackToEscrowSafely`
 - **Ensures:** `C11.E1`: golden vector asserts hardcoded expected deposit
   address and `sweepMany` calldata bytes derived from the Rust implementation,
   re-derived in CI → `test_GoldenVector_HardcodedRustParity`
