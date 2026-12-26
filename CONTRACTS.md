@@ -48,6 +48,7 @@
   - `C3.E1`: For every sweepable quote, `netAmount > 0` and `platformFee + operatorFee + netAmount == amount` → `testFuzz_QuoteSplit_InvariantAndNeverSeizes`
   - `C3.E2`: On a successful sweep, `Swept.netAmount` reflects actual recipient balance delta (fee-on-transfer safe) and is strictly `> 0` → `test_FeeOnTransferAndMutableDecimalsSafety`
   - `C3.E3`: On any permissionless sweep with committed `operatorFeeBps > 0`, `operatorCollector` receives exact `operatorFee` → `test_OperatorFeeCannotBeBypassedBySweeper`
+  - `C3.E4`: On fee-on-transfer tokens (issue #7), every settled share (`platformFee`, `operatorFee`, and `netAmount` — both direct and escrow-deferred) is measured by actual payee or escrow balance delta. Returned `SweepResult` and emitted `Swept` values match exact received amounts for merchant, platform, and operator, sum exactly to the total actually-received balance delta (never accounting nominal pre-tax amounts that were not received), and never seize deposits: zero-arrival shares revert `InsufficientNetArrival(0)` and `arrivedNet < item.minNetAmount` reverts `BelowMinNet` → `test_FeeOnTransfer_DirectSplitMatchesReceivedDeltas`, `test_FeeOnTransfer_EscrowSplitMatchesReceivedDeltas`, `test_FeeOnTransfer_ZeroArrivalRevertsAndLeavesFundsInForwarder`, `test_FeeOnTransfer_ArrivedNetBelowMinNetReverts`
 - **Invariants:**
   - `C3.I1`: When `amount == 0 || totalFees >= amount`, `sweepable == false` and `netAmount == 0` → `testFuzz_QuoteSplit_InvariantAndNeverSeizes`, `test_SmallPaymentsNeverSeized`
 - **Forbidden Outcomes:**
