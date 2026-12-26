@@ -162,6 +162,16 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   address (`!= address(0)` and `!= address(this)`) via `claimEscrow(to)`. Payee
   `== address(this)` is forbidden everywhere (`InvalidPayee`).
   → `test_BlacklistedCollectorDoesNotTrapMerchant`, `test_BlacklistedRecipientEscrowsAndSucceeds`, `test_BlacklistedAllThreePayeesEscrowed`, `test_BlacklistedRecipientSweepManyIsolation`, `test_FeeOnTransferBlacklistedAllPayeesEscrowCreditsArrivedDelta`, `test_PayeeCannotEqualFactory`
+- **Ensures:** `C8.E2`: a receive-only collector contract (a contract with no
+  `claimEscrow`-initiating logic that cannot call `claimEscrow` itself, even if
+  its `receive`/`fallback` reverts on native calls) still receives its exact
+  `platformFee` / `operatorFee` automatically via direct push transfer during
+  `sweep()` / `sweepMany()`; if a fee receiver transfer fails/reverts or is
+  blacklisted, the exact fee moves to `pendingEscrow[collector]` (with
+  `FeeTransferDeferred`), `claimEscrow` remains restricted to the beneficiary
+  (`msg.sender`), and the merchant still receives 100% of `netAmount`
+  immediately (issue #13)
+  → `test_ReceiveOnlyCollectorReceivesExactFeesWithoutClaimLogic`, `test_RevertingOrBlacklistedFeeReceiverDoesNotBlockMerchantNet`
 - **Forbidden:** whole sweep bricked forever by one blacklisted payee
   (platform, operator, or merchant recipient), or factory-blacklisted blocking
   a sweep with clean payees, or phantom escrow credits exceeding actual token
