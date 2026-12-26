@@ -39,9 +39,9 @@
       "chain_id": 97,
       "name": "BNB Smart Chain Testnet",
       "token_symbol": "USDT",
-      "token_address": null,
+      "token_address": "0x337610d27c682E347C9cD60BD4b3b107C9d34dDd",
       "token_decimals": 18,
-      "note": "token unpinned; operator env-pin required, no default"
+      "note": "token pinned in sweeproute-core CORE-7 (official BNB Chain listing, verified 2026-12-26); factory stays env-pinned and unset until deployed and proven, so this pin enables no invoice by itself"
     }
   ],
   "golden_vector": {
