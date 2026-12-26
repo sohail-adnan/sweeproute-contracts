@@ -30,7 +30,7 @@
   - `C2.E1`: Salt commits `block.chainid`, `address(this)`, `recipient`, `operatorCollector`, `orderId`, `token`, `expectedDecimals`, `flatFeeUsdMicros`, `platformFeeBps`, `operatorFeeBps`, `minGrossAmount` → `test_GoldenVector_CrossRepoParity`, `test_ChainIdChangesDerivedSalt`
   - `C2.E2`: Changing `recipient`, `operatorFeeBps`, or `chainId` derives a distinct CREATE2 address → `test_CannotRedirectFundsFromSaltCommittedRecipient`, `test_OperatorFeeCannotBeBypassedBySweeper`, `test_ChainIdChangesDerivedSalt`
 - **Invariants:**
-  - `C2.I1`: `INIT_CODE_HASH == 0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2` is the contracts-repo pinned value (changed from 0x81eab3d4a2ea1996eb21a07ec2db2f1771fd9819abbb88cc568e9cd35657e7dd solely because extracting DepositForwarder into src/DepositForwarder.sol changes the solc CBOR metadata hash appended to its creation code under the default bytecode_hash=ipfs; forwarder logic and behaviour are unchanged); the Rust repos still pin a previous hash, so cross-repo byte-for-byte parity is UNPROVEN until sweeproute-cloud and sweeproute-node re-pin this exact value and their golden-vector tests pass (see the still-open C11) → `test_GoldenVector_CrossRepoParity`
+  - `C2.I1`: `INIT_CODE_HASH == 0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2` is the single final contracts-repo pinned value after the DepositForwarder extraction (#27; extraction changed the solc CBOR metadata hash under the default `bytecode_hash=ipfs`, forwarder logic unchanged) and the blacklisted-payee escrow integration (#25; escrow changes are in `src/SweepFactory.sol` and do not change `DepositForwarder` creation code, so the hash did not move again); cross-repo byte-for-byte parity is UNPROVEN until sweeproute-cloud and sweeproute-node re-pin this exact value and their golden-vector tests pass (see the still-open C11) → `test_GoldenVector_CrossRepoParity`
 - **Forbidden Outcomes:**
   - Funds can never be redirected away from the salt-committed `recipient` → `test_CannotRedirectFundsFromSaltCommittedRecipient`
   - A permissionless sweeper can never drop or lower the committed `operatorFeeBps` → `test_OperatorFeeCannotBeBypassedBySweeper`
@@ -152,23 +152,43 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   → `test_FeeRoundingNeverZeroesPlatformOrOperator`
 
 ### C8. Blacklist / paused-token escape `[OPEN]`
-- **Ensures:** `C8.E1`: if platform/operator/recipient transfer is blocked by
-  the token issuer, merchant funds are never permanently trapped; a documented
-  escape (skip-with-escrow or alternate collector) exists, OR owner accepts
-  the risk in writing here → `test_BlacklistedCollectorDoesNotTrapMerchant`
+- **Ensures:** `C8.E1`: if platform collector, operator collector, or merchant
+  recipient transfer is blocked by the token issuer (Sohail-approved Option A:
+  skip-with-escrow), the sweep succeeds, unblocked payees are paid immediately,
+  the blocked payee's exact **arrived** delta moves to `pendingEscrow[beneficiary]`
+  (with deferral event) for ALL escrow payees so contract solvency holds even on
+  fee-on-transfer tokens, and only the beneficiary can claim it to an alternate
+  address (`!= address(0)` and `!= address(this)`) via `claimEscrow(to)`. Payee
+  `== address(this)` is forbidden everywhere (`InvalidPayee`).
+  → `test_BlacklistedCollectorDoesNotTrapMerchant`, `test_BlacklistedRecipientEscrowsAndSucceeds`, `test_BlacklistedAllThreePayeesEscrowed`, `test_BlacklistedRecipientSweepManyIsolation`, `test_FeeOnTransferBlacklistedAllPayeesEscrowCreditsArrivedDelta`, `test_PayeeCannotEqualFactory`
 - **Forbidden:** whole sweep bricked forever by one blacklisted payee
-  → `test_BlacklistedCollectorDoesNotTrapMerchant`
-- **Failure/Rollback:** `C8.F1`: blocked payee leaves funds recoverable, never
-  seized → `test_PausedTokenSweepLeavesFundsRecoverable`
+  (platform, operator, or merchant recipient), or factory-blacklisted blocking
+  a sweep with clean payees, or phantom escrow credits exceeding actual token
+  balance → `test_BlacklistedCollectorDoesNotTrapMerchant`, `test_BlacklistedRecipientEscrowsAndSucceeds`, `test_BlacklistedFactoryCleanMerchantSucceeds`, `test_FeeOnTransferBlacklistedAllPayeesEscrowCreditsArrivedDelta`
+- **Failure/Rollback:** `C8.F1`: paused token leaves funds untouched in forwarder
+  and recoverable; if the factory itself (`address(this)`) is blacklisted AND a
+  payee is also blacklisted, escrow pull reverts `EscrowPullFailed` and funds
+  remain recoverable in the forwarder until unblacklisted (never seized).
+  → `test_PausedTokenSweepLeavesFundsRecoverable`, `test_BlacklistedFactoryRevertsEscrowPullAndLeavesFundsInForwarder`, `test_BlacklistedFactoryCleanMerchantSucceeds`
 
 ### C9. Deploy ceremony for immutable collector `[OPEN]`
-- **Requires:** `C9.R1`: deploy script refuses a `FEE_COLLECTOR` not on an
-  explicit allowlist / confirmed twice, and asserts post-deploy collector,
-  token and decimals on-chain → `ci_deploy_ceremony_probe`
-- **Forbidden:** typo'd immutable collector deployed silently
+- **Requires:** `C9.R1`: deploy script runs mandatory pre-broadcast checks against
+  an allowlist (file or env), requires `FEE_COLLECTOR == CONFIRM_FEE_COLLECTOR`,
+  **requires** non-zero `EXPECTED_FACTORY_ADDRESS` and `EXPECTED_INIT_CODE_HASH`
+  (cannot be omitted/zero), enforces contract/multisig collector bytecode
+  unconditionally on mainnet (disabling `REQUIRE_COLLECTOR_CODE` on chain 8453/56
+  reverts), confirms any testnet `PINNED_TOKEN` override, and asserts
+  post-deploy collector, token and decimals on-chain; CI executes the full
+  `forge script` ceremony (including pre-broadcast failures and happy path)
+  against Anvil with subprocess timeouts and no bare `assert`
   → `ci_deploy_ceremony_probe`
-- **Failure/Rollback:** `C9.F1`: failed assertion aborts before the factory is
-  announced/used → `ci_deploy_ceremony_probe`
+- **Forbidden:** typo'd immutable collector, EOA on mainnet, omitted predicted
+  address/hash, wrong chain, or mismatched `INIT_CODE_HASH` deployed silently
+  → `ci_deploy_ceremony_probe`
+- **Failure/Rollback:** `C9.F1`: any failed pre-broadcast assertion aborts
+  before broadcast (nothing is deployed); a failed post-deploy assertion
+  cannot undo the broadcast, so that factory must not be announced or used
+  and the deploy must be redone correctly → `ci_deploy_ceremony_probe`
 - Stale `OWNER` / `FEE_POLICY_SIGNER` entries must be removed from `.env.example`.
 
 ### C10. Partial payments and repeat payments `[OPEN]`

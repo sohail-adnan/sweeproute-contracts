@@ -14,12 +14,23 @@ Immutable, zero-admin, zero-oracle, non-custodial CREATE2 sweep contracts for v1
 - **Vendored reproducible build:** OpenZeppelin `v5.3.0` and `forge-std` vendored under `lib/` — fresh clones run `forge test` with zero extra steps.
 
 ## Verified `INIT_CODE_HASH`
-`0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2` (`solc 0.8.24`, `evm_version = "paris"`, optimizer `200` runs).
+`0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2` (`solc 0.8.24`, `evm_version = "paris"`, optimizer `200` runs; golden deposit address `0xd236E1DC5e7Af453357ba92711b7f58C319b909E`). This is the single final hash after the DepositForwarder extraction (#27) and the blacklisted-payee escrow integration (#25): escrow changes live in `src/SweepFactory.sol` and do not change `DepositForwarder` creation code, so the hash did not move again. Rust repos (`sweeproute-cloud`, `sweeproute-node`) still need matching re-pin PRs before claiming cross-repo parity.
 
-## Test & Deploy
+## Test & Deploy (Pre-Broadcast Ceremony)
 ```bash
 forge test -vv
-FEE_COLLECTOR=0xYourMultisig forge script script/Deploy.s.sol:DeploySweepFactory --rpc-url base --broadcast --verify
+python3 scripts/test_deploy_ceremony_anvil.py
+
+# Allowlist file must live under ./deploy (foundry.toml fs_permissions read scope):
+#   ./deploy/allowlist.json  ->  {"allowedFeeCollectors": ["0xYourMultisig"]}
+FEE_COLLECTOR=0xYourMultisig \
+CONFIRM_FEE_COLLECTOR=0xYourMultisig \
+ALLOWLIST_PATH=./deploy/allowlist.json \
+REQUIRE_COLLECTOR_CODE=true \
+EXPECTED_INIT_CODE_HASH=0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2 \
+EXPECTED_FACTORY_ADDRESS=0xPrecomputedFactoryAddress \
+DEPLOY_SALT=0x0000000000000000000000000000000000000000000000000000000000000001 \
+forge script script/Deploy.s.sol:DeploySweepFactory --rpc-url base --broadcast --verify
 ```
 
 ## Testnet E2E Proof (one command)

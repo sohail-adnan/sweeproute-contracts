@@ -197,4 +197,29 @@ contract SweepFactoryContractsTest is SweepFactoryTestBase {
         assertEq(baseUsdc.balanceOf(MERCHANT_A), 0, "no funds may move on failed rescue");
         assertEq(wrongToken.balanceOf(MERCHANT_A), 0);
     }
+
+    function test_PayeeCannotEqualFactory() public {
+        SweepFactory.DepositTerms memory badRec = _baseTerms(
+            address(baseFactory), address(0), keccak256("payee-fac-1"), 1_000_000, 100, 0, 50_000_000
+        );
+        vm.expectRevert(SweepFactory.InvalidPayee.selector);
+        baseFactory.validateTerms(badRec);
+
+        SweepFactory.DepositTerms memory badOp = _baseTerms(
+            MERCHANT_A, address(baseFactory), keccak256("payee-fac-2"), 1_000_000, 100, 200, 50_000_000
+        );
+        vm.expectRevert(SweepFactory.InvalidPayee.selector);
+        baseFactory.validateTerms(badOp);
+
+        // claimEscrow(address(factory)) also blocked
+        SweepFactory.DepositTerms memory okTerms = _baseTerms(
+            MERCHANT_A, address(0), keccak256("payee-fac-3"), 1_000_000, 100, 0, 50_000_000
+        );
+        baseUsdc.mint(baseFactory.computeAddress(okTerms), 50_000_000);
+        baseUsdc.setBlacklisted(MERCHANT_A, true);
+        baseFactory.sweep(SweepFactory.SweepItem(okTerms, 0));
+        vm.prank(MERCHANT_A);
+        vm.expectRevert(SweepFactory.InvalidPayee.selector);
+        baseFactory.claimEscrow(address(baseFactory));
+    }
 }
