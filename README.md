@@ -21,3 +21,19 @@ Immutable, zero-admin, zero-oracle, non-custodial CREATE2 sweep contracts for v1
 forge test -vv
 FEE_COLLECTOR=0xYourMultisig forge script script/Deploy.s.sol:DeploySweepFactory --rpc-url base --broadcast --verify
 ```
+
+## Testnet E2E Proof (one command)
+Needs only native testnet gas in an ephemeral testnet wallet (Base Sepolia
+ETH or BSC Testnet tBNB from a faucet). The script deploys a testnet-only
+mock stablecoin (`tUSD`, not Circle USDC / Binance-Peg USDT) plus a
+`SweepFactory` pinned to it, pays 50 tUSD to the CREATE2 deposit address,
+waits for real block confirmations, sweeps, and verifies the exact
+merchant/operator/platform balance split on-chain. Mainnet chain IDs are a
+hard stop; an unfunded wallet stops before sending and prints the exact
+address to fund.
+```bash
+PRIVATE_KEY=0x<ephemeral-testnet-key> ./scripts/testnet-e2e.sh
+CHAIN=bsc-testnet PRIVATE_KEY=0x<ephemeral-testnet-key> ./scripts/testnet-e2e.sh
+```
+Evidence (addresses, tx hashes, balances before/after) is written to
+`e2e-evidence.json`. `CHAIN=anvil` runs the identical flow locally.
