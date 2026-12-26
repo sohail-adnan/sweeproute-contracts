@@ -1,0 +1,22 @@
+{
+  "note": "Initial baseline set on final post-#28/#27/#25 files (exact line counts, incl. script/Deploy.s.sol cap 203 and src/SweepFactory.sol cap 677). Ratchet only: lower these numbers as debt is removed; never raise or remove a cap/count \u2014 CI diffs against origin/main and fails, with no marker exception (see CONTRACTS.md C12.I1).",
+  "production_counts": {
+    "unwrap": 0,
+    "expect": 0,
+    "panic": 0,
+    "todo": 0,
+    "unsafe": 0
+  },
+  "file_line_caps": {
+    "src/SweepFactory.sol": 677,
+    "src/DepositForwarder.sol": 54,
+    "script/Deploy.s.sol": 203,
+    "script/TestnetMockStablecoin.sol": 39,
+    "test/SweepFactoryBase.t.sol": 168,
+    "test/SweepFactoryContracts.t.sol": 225,
+    "test/SweepFactoryFees.t.sol": 267,
+    "test/SweepFactoryGolden.t.sol": 121,
+    "test/SweepFactorySweep.t.sol": 489
+  },
+  "duplicate_10line_windows": 0
+}

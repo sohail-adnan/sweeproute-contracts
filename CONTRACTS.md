@@ -210,6 +210,12 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
 - **Forbidden:** parity claimed from recomputing the same formula in Solidity
   → `test_GoldenVector_HardcodedRustParity`
 
+### C12. Quality gate & Solidity/Rust ratchet (honest scope, supersedes PR #21 draft)
+- **Ensures:** `C12.E1`: CI executes `quality_gate.py --self-test` and `quality_gate.py --base-ref origin/main` on every PR, enforcing frozen Solidity file-line caps today (Python counter is sole enforcement while zero `.rs` files exist); when any `Cargo.toml` exists anywhere in the repo (recursive search), CI fails closed unless `rustfmt`, `clippy --all-targets --locked -- -D warnings -D clippy::pedantic -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented`, pinned `cargo-deny` (licenses/advisories/bans/sources), pinned `cargo-audit --deny warnings`, and `cargo test --locked` pass → `ci_rust_quality_gate`
+- **Forbidden:** `C12.E2`: growing Solidity monoliths beyond frozen line caps, or adding production Rust `unsafe`/`unwrap`/`expect`/`panic!`/`todo!`, oversized modules, or duplicate 10-line windows beyond baseline (verified by self-test, including production code after `#[cfg(test)]`) → `ci_rust_quality_gate`
+- **Invariants:** `C12.I1`: quality baseline counts and file-line caps are diffed against `origin/main` in CI and may only ratchet down; raising or removing any cap/count fails CI with no marker or commit-message exception in the gate code — an owner-approved rebaseline must change this clause and the gate in the same reviewed PR, never silently raise `quality-baseline.json`. Root `rustfmt.toml`/`clippy.toml`/`deny.toml` govern nested crates too (rustfmt parent search, `CLIPPY_CONF_DIR`, `cargo deny --config`) → `ci_rust_quality_gate`
+- **Failure/Rollback:** `C12.F1`: a quality-gate failure blocks merge; fix code or split modules, never weaken the gate to fit the change → `ci_rust_quality_gate`
+
 ## Factory Amendment 2026-12-25 (Sohail) — binding on Muse and Antigravity
 
 - This file and every user story in this repository are contractually
