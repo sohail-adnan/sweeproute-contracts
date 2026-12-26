@@ -213,6 +213,22 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
 - **Ensures:** `C11.E1`: golden vector asserts hardcoded expected deposit
   address and `sweepMany` calldata bytes derived from the Rust implementation,
   re-derived in CI → `test_GoldenVector_HardcodedRustParity`
+- **Ensures:** `C11.E2`: golden vector parity hardening verifies exact
+  byte-for-byte 388-byte `sweepMany` calldata, hardcoded salt,
+  `INIT_CODE_HASH == 0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2`,
+  and deposit address, and proves every `DepositTerms` field mutation
+  (`recipient`, `operatorCollector`, `orderId`, `token`, `expectedDecimals`,
+  `flatFeeUsdMicros`, `platformFeeBps`, `operatorFeeBps`, `minGrossAmount`)
+  changes salt/address/calldata while `SweepItem.minNetAmount` mutation
+  changes calldata → `test_GoldenVector_ExactByteParityAndFieldSensitivity`
+- **Ensures:** `C11.E3`: wrong `chainId`, wrong `factory` address, wrong
+  `token`, or stale `INIT_CODE_HASH` cannot produce the golden deposit
+  address → `test_GoldenVector_WrongDomainCannotProduceGoldenAddress`
+- **Ensures:** `C11.E4`: `check_golden_vectors.py --self-test` proves the
+  golden-vector checker fails closed on tampered `golden-vectors.json`
+  fixtures (mutated `init_code_hash`, `salt`, `deposit_address`,
+  `sweep_many_calldata`, stale hash, constants, or status codes)
+  → `ci_golden_vector_cross_check`
 - **Forbidden:** parity claimed from recomputing the same formula in Solidity
   → `test_GoldenVector_HardcodedRustParity`
 - **Still open (exact blocker, re-audited 2026-12-26):** `C11.I1` is proven
