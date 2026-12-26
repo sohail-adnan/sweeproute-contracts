@@ -94,7 +94,9 @@ jobs:
           fi
 
       - name: ci_golden_vector_cross_check
-        run: python3 scripts/check_golden_vectors.py
+        run: |
+          python3 scripts/check_golden_vectors.py
+          python3 -m unittest scripts.test_check_golden_vectors
 
       - name: ci_verify_contract_clauses
         run: |
