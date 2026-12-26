@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {SweepFactory} from "../src/SweepFactory.sol";
 import {SweepFactoryTestBase} from "./SweepFactoryBase.t.sol";
 
-/// @notice Issue #6 / C10.E3 + C10.F1: repeat payments to the same deposit address use explicit terms.
+/// @notice Issue #6 / C10.E4 + C10.F2: repeat payments to the same deposit address use explicit terms.
 contract SweepFactoryRepeatPaymentTest is SweepFactoryTestBase {
     function _assertDifferentTermsCannotSweep(
         SweepFactory.DepositTerms memory altTerms,
