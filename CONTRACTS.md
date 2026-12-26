@@ -31,7 +31,7 @@
   - `C2.E2`: Changing `recipient`, `operatorFeeBps`, or `chainId` derives a distinct CREATE2 address → `test_CannotRedirectFundsFromSaltCommittedRecipient`, `test_OperatorFeeCannotBeBypassedBySweeper`, `test_ChainIdChangesDerivedSalt`
   - `C2.E3`: Terms with `recipient == address(this)` (factory) or `recipient == address(0)` are refused at every creation/validation entry point (`validateTerms`, `computeAddress`, `getDepositInfo`, `deployForwarder`, `sweep`, `sweepMany`, `rescueWrongToken`, `rescueNative`) while a normal non-zero non-factory `recipient` succeeds → `test_RecipientCannotEqualFactoryOrZero`
 - **Invariants:**
-  - `C2.I1`: `INIT_CODE_HASH == 0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2` is the single final contracts-repo pinned value after the DepositForwarder extraction (#27; extraction changed the solc CBOR metadata hash under the default `bytecode_hash=ipfs`, forwarder logic unchanged) and the blacklisted-payee escrow integration (#25; escrow changes are in `src/SweepFactory.sol` and do not change `DepositForwarder` creation code, so the hash did not move again); cross-repo byte-for-byte parity is UNPROVEN until sweeproute-cloud and sweeproute-node re-pin this exact value and their golden-vector tests pass (see the still-open C11) → `test_GoldenVector_CrossRepoParity`
+  - `C2.I1`: `INIT_CODE_HASH == 0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2` is the single final contracts-repo pinned value after the DepositForwarder extraction (#27; extraction changed the solc CBOR metadata hash under the default `bytecode_hash=ipfs`, forwarder logic unchanged) and the blacklisted-payee escrow integration (#25; escrow changes are in `src/SweepFactory.sol` and do not change `DepositForwarder` creation code, so the hash did not move again); cross-repo byte-for-byte parity is proven at this pin by the merged sweeproute-cloud and sweeproute-node golden-vector tests consuming sweeproute-core (see C11 closed evidence); any hash move reopens C11 until both consumers re-pin and pass → `test_GoldenVector_CrossRepoParity`
 - **Forbidden Outcomes:**
   - Funds can never be redirected away from the salt-committed `recipient` → `test_CannotRedirectFundsFromSaltCommittedRecipient`
   - A permissionless sweeper can never drop or lower the committed `operatorFeeBps` → `test_OperatorFeeCannotBeBypassedBySweeper`
@@ -271,7 +271,7 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   the forwarder balance intact, and does not consume or charge the flat fee
   → `test_SweepAttemptBetweenPartialsDoesNotConsumeFlatFee`
 
-### C11. Real adversarial and parity evidence `[OPEN]`
+### C11. Real adversarial and parity evidence
 - **Invariants:** `C11.I1`: non-reentrancy is proven by an actual reentrancy
   attack test (replaces the current C4.I1 mapping, which has no attack)
   → `test_ReentrancyAttackFails`
@@ -312,20 +312,23 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   → `ci_golden_vector_cross_check`
 - **Forbidden:** parity claimed from recomputing the same formula in Solidity
   → `test_GoldenVector_HardcodedRustParity`
-- **Still open (exact blocker, re-audited 2026-12-26):** `C11.I1` is proven
-  by the actual reentrancy attack test, but `C11.E1` is not: the hardcoded
-  salt/address/calldata in `test_GoldenVector_HardcodedRustParity` are
-  contracts-repo-derived (its own comments say Rust re-derivation is
-  UNPROVEN) and CI re-derives only via `cast create2`, with no Rust
-  implementation in this repo. Cross-repo parity stays unproven until
-  sweeproute-cloud and sweeproute-node re-pin
-  `INIT_CODE_HASH 0x546f5b5c…493f2` on their `main` branches and their
-  golden-vector tests pass there (at re-audit neither `main` contained the
-  hash; cloud PR #60 carries the correct hash but was open and CI-red, and
-  node PR #124 was open, conflicting, CI-red and still pinned the stale
-  `0x767bdd18…d36e8`, so it needs a fresh re-pin, not just a merge). This
-  clause closes only
-  with that merged Rust evidence, not by rewording.
+- **Closed on merged Rust evidence (re-audited 2026-12-26):** the exact
+  blocker recorded here is now satisfied on consumer `main` branches, not
+  by rewording. sweeproute-core pins
+  `INIT_CODE_HASH 0x546f5b5c…493f2` once
+  (`crates/sweeproute-core/src/constants.rs`, golden tests
+  `core7_deposit_address_under_final_contracts_hash_pin` and
+  `core2_salt_and_calldata_agree_node_cloud_contracts`); sweeproute-cloud
+  `main` `8db8311` asserts the same salt, deposit address
+  `0xd236E1DC…909E` and exact `sweepMany` calldata in
+  `golden_vector_matches_solidity_byte_for_byte` with CI green, and
+  sweeproute-node `main` asserts the same pin, salt and deposit address in
+  `alloy_create2_golden_vector_identical` /
+  `golden_vector_matches_solidity_byte_for_byte` (CI green at `375a201`,
+  the last completed main run at re-audit). Reentrancy `C11.I1`/`C11.I2`
+  (PR #38) and golden hardening `C11.E2`–`C11.E4` (PR #44) are merged.
+  Any future hash move reopens this clause until both Rust consumers
+  re-pin and pass again.
 
 ### C12. Quality gate & Solidity/Rust ratchet (honest scope, supersedes PR #21 draft)
 - **Ensures:** `C12.E1`: CI executes `quality_gate.py --self-test` and `quality_gate.py --base-ref origin/main` on every PR, enforcing frozen Solidity file-line caps today (Python counter is sole enforcement while zero `.rs` files exist); when any `Cargo.toml` exists anywhere in the repo (recursive search), CI fails closed unless `rustfmt`, `clippy --all-targets --locked -- -D warnings -D clippy::pedantic -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented`, pinned `cargo-deny` (licenses/advisories/bans/sources), pinned `cargo-audit --deny warnings`, and `cargo test --locked` pass → `ci_rust_quality_gate`
