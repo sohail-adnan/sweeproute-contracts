@@ -62,5 +62,27 @@ jobs:
       - name: ci_relayer_anvil_e2e_probe
         run: python3 relayer/test_relayer_e2e.py
 
+      - name: ci_rust_quality_gate
+        run: |
+          python3 scripts/quality_gate.py --self-test
+          python3 scripts/quality_gate.py --base-ref origin/main
+          CARGO_TOMLS="$(find . -name Cargo.toml -not -path './target/*' -not -path './lib/*' -not -path './out/*' -not -path './cache/*' -not -path './broadcast/*')"
+          if [ -n "$CARGO_TOMLS" ]; then
+            cargo install --locked cargo-deny@0.18.2 cargo-audit@0.21.2
+            for manifest in $CARGO_TOMLS; do
+              # Root configs govern nested crates too: rustfmt walks up to
+              # ./rustfmt.toml, clippy via CLIPPY_CONF_DIR, deny via --config.
+              cargo fmt --manifest-path "$manifest" --all -- --check
+              CLIPPY_CONF_DIR="$PWD" cargo clippy --manifest-path "$manifest" --all-targets --locked -- \
+                -D warnings -D clippy::pedantic \
+                -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented
+              cargo deny --config "$PWD/deny.toml" --manifest-path "$manifest" check licenses advisories bans sources
+              (cd "$(dirname "$manifest")" && cargo audit --deny warnings)
+              cargo test --manifest-path "$manifest" --locked
+            done
+          else
+            echo "NOTE: no Cargo.toml anywhere in repo; Python ratchet (quality_gate.py) is sole enforcement today."
+          fi
+
       - name: ci_verify_contract_clauses
         run: python3 scripts/verify_contracts.py --base-ref origin/main
