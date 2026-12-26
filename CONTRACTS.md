@@ -424,3 +424,10 @@ another repo is stated as non-conforming, never claimed as parity.
   → `ci_dependency_pin_and_licence_audit`
 - **Failure/Rollback:** `C16.F1`: an unpinned or floating dependency, an unmapped `lib/` directory, a missing `LICENSE*` file, or a missing `docs/LICENCES.md` entry fails the CI probe and self-test fixtures
   → `ci_dependency_pin_and_licence_audit`
+
+### C17. Modular registry and golden-vector completeness (Sohail, 2026-12-27)
+- **Path:** `golden-vectors.json`, `scripts/check_golden_vectors.py`, `docs/MODULES.md`
+- **Ensures:** `C17.E1`: the golden-vector checker validates every section of `golden-vectors.json`, including the chain and token registry and the fee vectors, so a stale or null token pin and a drifted fee result fail the build instead of passing unchecked → `ci_golden_vector_cross_check`
+- **Ensures:** `C17.E2`: the chain registry lists exactly Base 8453, Base Sepolia 84532, BNB Smart Chain 56 and BNB Smart Chain Testnet 97, each with a non-null token address and its pinned decimals, and the chain 97 token pin matches the sweeproute-core CORE-7 registry while the chain 97 factory stays unset until deployment is proven, so pinning the token enables no invoice by itself → `ci_golden_vector_cross_check`
+- **Ensures:** `C17.E3`: `docs/MODULES.md` inventories every production module in this repository with its clause, its dependencies and its defect traceability, and states plainly that deployed contracts are immutable and therefore have no runtime feature flag, because modularity on chain means separate contracts and a new deployment, never a switch that enables absent code → `ci_golden_vector_cross_check`
+- **Failure/Rollback:** `C17.F1`: a golden-vector section that the checker does not validate, a null or malformed token pin, or a fee vector that disagrees with the ceiling fee mathematics is a contract failure; restore the checker coverage and the pinned value, and never weaken this clause to make a stale value pass → `ci_golden_vector_cross_check`

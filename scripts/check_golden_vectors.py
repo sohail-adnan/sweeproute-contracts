@@ -95,6 +95,104 @@ def _parse_sweep_many_calldata(calldata: str, terms: dict) -> list[str]:
     return errors
 
 
+_EXPECTED_CHAINS = {
+    8453: ("USDC", 6),
+    84532: ("USDC", 6),
+    56: ("USDT", 18),
+    97: ("USDT", 18),
+}
+_ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+
+
+def _ceil_div(numerator: int, denominator: int) -> int:
+    return -(-numerator // denominator)
+
+
+def _check_chains_and_fees(data: dict) -> list[str]:
+    """Validate the chain registry and fee vectors (C17).
+
+    Before C17 the checker ignored both sections, so a stale null token
+    pin for chain 97 passed while sweeproute-core CORE-7 had already
+    pinned the token. The fee recomputation here is a test oracle for
+    the golden file only; production money rules live exactly once in
+    SweepFactory.quoteSplit and sweeproute-core fees (CORE-1/CORE-13).
+    """
+    errors = []
+    chains = data.get("chains")
+    if not isinstance(chains, list):
+        return ["chains: must be a list of chain registry entries"]
+    seen = {}
+    for entry in chains:
+        if not isinstance(entry, dict):
+            errors.append("chains: every entry must be an object")
+            continue
+        chain_id = entry.get("chain_id")
+        if chain_id in seen:
+            errors.append(f"chains: duplicate chain_id {chain_id}")
+        seen[chain_id] = entry
+        address = entry.get("token_address")
+        if not isinstance(address, str) or not _ADDRESS_RE.match(address):
+            errors.append(
+                f"chains: chain {chain_id} token_address must be a non-null "
+                f"0x-prefixed 20-byte address, got {address!r}"
+            )
+        elif int(address, 16) == 0:
+            errors.append(f"chains: chain {chain_id} token_address must not be zero")
+    if set(seen) != set(_EXPECTED_CHAINS):
+        errors.append(
+            f"chains: registry must list exactly {sorted(_EXPECTED_CHAINS)}, "
+            f"got {sorted(k for k in seen if isinstance(k, int))}"
+        )
+    for chain_id, (symbol, decimals) in _EXPECTED_CHAINS.items():
+        entry = seen.get(chain_id)
+        if entry is None:
+            continue
+        if entry.get("token_symbol") != symbol:
+            errors.append(
+                f"chains: chain {chain_id} token_symbol={entry.get('token_symbol')!r} "
+                f"expected {symbol!r}"
+            )
+        if entry.get("token_decimals") != decimals:
+            errors.append(
+                f"chains: chain {chain_id} token_decimals={entry.get('token_decimals')!r} "
+                f"expected {decimals}"
+            )
+
+    vectors = data.get("fee_vectors")
+    if not isinstance(vectors, list):
+        errors.append("fee_vectors: must be a list")
+        return errors
+    numeric = [v for v in vectors if isinstance(v, dict) and "amount" in v]
+    if len(numeric) < 3:
+        errors.append(f"fee_vectors: expected at least 3 numeric vectors, got {len(numeric)}")
+    for index, vector in enumerate(numeric):
+        amount = vector["amount"]
+        decimals = vector["decimals"]
+        flat_micros = vector["flat_fee_usd_micros"]
+        platform_bps = vector["platform_fee_bps"]
+        operator_bps = vector["operator_fee_bps"]
+        if decimals >= 6:
+            flat_fee = flat_micros * 10 ** (decimals - 6)
+        else:
+            flat_fee = _ceil_div(flat_micros * 10**decimals, 1_000_000)
+        platform_fee = flat_fee + _ceil_div(amount * platform_bps, 10_000)
+        operator_fee = _ceil_div(amount * operator_bps, 10_000)
+        zero_fee_terms = flat_micros == 0 and platform_bps == 0
+        sweepable = amount > 0 and not zero_fee_terms and platform_fee + operator_fee < amount
+        expected = {
+            "sweepable": sweepable,
+            "platform_fee": platform_fee,
+            "operator_fee": operator_fee,
+            "net_amount": amount - platform_fee - operator_fee if sweepable else 0,
+        }
+        for field, want in expected.items():
+            if field in vector and vector[field] != want:
+                errors.append(
+                    f"fee_vectors[{index}].{field}={vector[field]!r} expected {want!r} "
+                    "from ceiling fee mathematics"
+                )
+    return errors
+
 def check_golden_vectors(data: dict, golden_sol: str, factory_sol: str) -> list[str]:
     """Validate golden-vectors.json against Solidity sources, returning error strings."""
     errors = []
@@ -149,6 +247,7 @@ def check_golden_vectors(data: dict, golden_sol: str, factory_sol: str) -> list[
                 f"status {name}: json={code} solidity={matches[0].group(1)}"
             )
 
+    errors.extend(_check_chains_and_fees(data))
     return errors
 
 
@@ -206,6 +305,31 @@ def self_test() -> None:
         lambda d: d["sweep_item_status_codes"].__setitem__("0", "STATUS_EMPTY"),
         "status STATUS_EMPTY",
     )
+    expect_rejected(
+        "null chain token pin",
+        lambda d: d["chains"][3].__setitem__("token_address", None),
+        "chains",
+    )
+    expect_rejected(
+        "malformed chain token pin",
+        lambda d: d["chains"][0].__setitem__("token_address", "0x1234"),
+        "chains",
+    )
+    expect_rejected(
+        "missing chain registry entry",
+        lambda d: d.__setitem__("chains", d["chains"][:3]),
+        "chains",
+    )
+    expect_rejected(
+        "drifted fee vector net",
+        lambda d: d["fee_vectors"][0].__setitem__("net_amount", 1),
+        "fee_vectors",
+    )
+    expect_rejected(
+        "drifted fee vector sweepable flag",
+        lambda d: d["fee_vectors"][2].__setitem__("sweepable", True),
+        "fee_vectors",
+    )
     print("[PASS] check_golden_vectors.py --self-test (all tampered golden-vectors.json fixtures rejected)")
 
 
@@ -224,7 +348,7 @@ def main() -> int:
         return 1
     print(
         "OK: golden-vectors.json matches Solidity source (hash, salt, "
-        "deposit, 388-byte calldata, caps, status codes)"
+        "deposit, 388-byte calldata, caps, status codes, chain registry, fee vectors)"
     )
     return 0
 
