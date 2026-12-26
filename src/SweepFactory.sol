@@ -248,10 +248,8 @@ contract SweepFactory is ReentrancyGuard {
     // -------------------------------------------------------------------------
 
     function validateTerms(DepositTerms calldata terms) public view {
-        if (terms.recipient == address(0)) revert ZeroAddress();
-        if (terms.recipient == address(this) || terms.operatorCollector == address(this)) {
-            revert InvalidPayee();
-        }
+        _requireValidRecipient(terms.recipient);
+        if (terms.operatorCollector == address(this)) revert InvalidPayee();
         if (terms.token != pinnedToken) revert InvalidToken(terms.token, pinnedToken);
         if (terms.expectedDecimals != pinnedDecimals) {
             revert InvalidDecimals(terms.expectedDecimals, pinnedDecimals);
@@ -457,16 +455,18 @@ contract SweepFactory is ReentrancyGuard {
     // -------------------------------------------------------------------------
     // Wrong-Token & Accidental Native Rescue (100% to Merchant Recipient Only)
     // -------------------------------------------------------------------------
+    function _requireValidRecipient(address recipient) private view {
+        if (recipient == address(0)) revert ZeroAddress();
+        if (recipient == address(this)) revert InvalidPayee();
+    }
 
     /// @notice Rescues any ERC-20/BEP-20 OTHER than `pinnedToken` straight to `terms.recipient`.
     function rescueWrongToken(
         DepositTerms calldata terms,
         address wrongToken
     ) external nonReentrant returns (uint256 amount) {
-        validateTerms(terms);
-        if (wrongToken == address(0) || wrongToken == pinnedToken) {
-            revert CannotRescuePinnedToken();
-        }
+        _requireValidRecipient(terms.recipient);
+        if (wrongToken == address(0) || wrongToken == pinnedToken) revert CannotRescuePinnedToken();
         bytes32 salt = deriveSalt(terms);
         address forwarderAddr = Create2.computeAddress(salt, INIT_CODE_HASH, address(this));
         amount = IERC20(wrongToken).balanceOf(forwarderAddr);
@@ -483,7 +483,7 @@ contract SweepFactory is ReentrancyGuard {
 
     /// @notice Rescues accidentally sent native ETH (Base) / BNB (BSC) straight to `terms.recipient`.
     function rescueNative(DepositTerms calldata terms) external nonReentrant returns (uint256 amount) {
-        validateTerms(terms);
+        _requireValidRecipient(terms.recipient);
         bytes32 salt = deriveSalt(terms);
         address forwarderAddr = Create2.computeAddress(salt, INIT_CODE_HASH, address(this));
         amount = forwarderAddr.balance;
@@ -580,13 +580,23 @@ contract SweepFactory is ReentrancyGuard {
 
         DepositForwarder forwarder = DepositForwarder(payable(res.forwarder));
         if (res.platformFee > 0) {
-            _settleFee(forwarder, res.forwarder, platformFeeCollector, res.platformFee);
+            res.platformFee = _settleShare(
+                forwarder, res.forwarder, platformFeeCollector, res.platformFee, false
+            );
         }
         if (res.operatorFee > 0) {
-            _settleFee(forwarder, res.forwarder, terms.operatorCollector, res.operatorFee);
+            res.operatorFee = _settleShare(
+                forwarder, res.forwarder, terms.operatorCollector, res.operatorFee, false
+            );
         }
 
-        uint256 arrivedNet = _settleRecipient(forwarder, res.forwarder, terms.recipient);
+        uint256 remainingNet = IERC20(pinnedToken).balanceOf(res.forwarder);
+        uint256 arrivedNet = _settleShare(
+            forwarder, res.forwarder, terms.recipient, remainingNet, true
+        );
+        if (item.minNetAmount > 0 && arrivedNet < item.minNetAmount) {
+            revert BelowMinNet(arrivedNet, item.minNetAmount);
+        }
         res.netAmount = arrivedNet;
 
         res.status = STATUS_SWEPT;
@@ -603,47 +613,32 @@ contract SweepFactory is ReentrancyGuard {
         );
     }
 
-    /// @notice Transfers a fee share to `collector`, escrowing exact arrived delta if blocked.
-    function _settleFee(
+    /// @notice Transfers `amount` to `payee`, returning exact arrived delta (or escrowing if blocked).
+    function _settleShare(
         DepositForwarder forwarder,
         address forwarderAddr,
-        address collector,
-        uint256 amount
-    ) private {
-        if (forwarder.tryFlushToken(pinnedToken, collector, amount)) {
-            return;
+        address payee,
+        uint256 amount,
+        bool isRecipient
+    ) private returns (uint256 arrived) {
+        uint256 beforeBal = IERC20(pinnedToken).balanceOf(payee);
+        if (forwarder.tryFlushToken(pinnedToken, payee, amount)) {
+            arrived = IERC20(pinnedToken).balanceOf(payee) - beforeBal;
+            if (arrived == 0) revert InsufficientNetArrival(0);
+            return arrived;
         }
         uint256 beforeEscrow = IERC20(pinnedToken).balanceOf(address(this));
         if (!forwarder.tryFlushToken(pinnedToken, address(this), amount)) {
             revert EscrowPullFailed();
         }
-        uint256 arrived = IERC20(pinnedToken).balanceOf(address(this)) - beforeEscrow;
+        arrived = IERC20(pinnedToken).balanceOf(address(this)) - beforeEscrow;
         if (arrived == 0) revert InsufficientNetArrival(0);
-        pendingEscrow[collector] += arrived;
-        emit FeeTransferDeferred(forwarderAddr, collector, arrived);
-    }
-
-    /// @notice Transfers remaining balance to `recipient`, falling back to pull-escrow if blocked.
-    function _settleRecipient(
-        DepositForwarder forwarder,
-        address forwarderAddr,
-        address recipient
-    ) private returns (uint256 arrivedNet) {
-        uint256 remainingNet = IERC20(pinnedToken).balanceOf(forwarderAddr);
-        uint256 beforeBal = IERC20(pinnedToken).balanceOf(recipient);
-        if (forwarder.tryFlushToken(pinnedToken, recipient, remainingNet)) {
-            arrivedNet = IERC20(pinnedToken).balanceOf(recipient) - beforeBal;
-            if (arrivedNet == 0) revert InsufficientNetArrival(0);
-            return arrivedNet;
+        pendingEscrow[payee] += arrived;
+        if (isRecipient) {
+            emit RecipientTransferDeferred(forwarderAddr, payee, arrived);
+        } else {
+            emit FeeTransferDeferred(forwarderAddr, payee, arrived);
         }
-        uint256 beforeEscrow = IERC20(pinnedToken).balanceOf(address(this));
-        if (!forwarder.tryFlushToken(pinnedToken, address(this), remainingNet)) {
-            revert EscrowPullFailed();
-        }
-        arrivedNet = IERC20(pinnedToken).balanceOf(address(this)) - beforeEscrow;
-        if (arrivedNet == 0) revert InsufficientNetArrival(0);
-        pendingEscrow[recipient] += arrivedNet;
-        emit RecipientTransferDeferred(forwarderAddr, recipient, arrivedNet);
     }
 
     /// @notice Allows a previously blocked payee to pull their deferred escrow to any alternate address.

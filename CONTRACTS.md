@@ -29,6 +29,7 @@
 - **Ensures:**
   - `C2.E1`: Salt commits `block.chainid`, `address(this)`, `recipient`, `operatorCollector`, `orderId`, `token`, `expectedDecimals`, `flatFeeUsdMicros`, `platformFeeBps`, `operatorFeeBps`, `minGrossAmount` → `test_GoldenVector_CrossRepoParity`, `test_ChainIdChangesDerivedSalt`
   - `C2.E2`: Changing `recipient`, `operatorFeeBps`, or `chainId` derives a distinct CREATE2 address → `test_CannotRedirectFundsFromSaltCommittedRecipient`, `test_OperatorFeeCannotBeBypassedBySweeper`, `test_ChainIdChangesDerivedSalt`
+  - `C2.E3`: Terms with `recipient == address(this)` (factory) or `recipient == address(0)` are refused at every creation/validation entry point (`validateTerms`, `computeAddress`, `getDepositInfo`, `deployForwarder`, `sweep`, `sweepMany`, `rescueWrongToken`, `rescueNative`) while a normal non-zero non-factory `recipient` succeeds → `test_RecipientCannotEqualFactoryOrZero`
 - **Invariants:**
   - `C2.I1`: `INIT_CODE_HASH == 0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2` is the single final contracts-repo pinned value after the DepositForwarder extraction (#27; extraction changed the solc CBOR metadata hash under the default `bytecode_hash=ipfs`, forwarder logic unchanged) and the blacklisted-payee escrow integration (#25; escrow changes are in `src/SweepFactory.sol` and do not change `DepositForwarder` creation code, so the hash did not move again); cross-repo byte-for-byte parity is UNPROVEN until sweeproute-cloud and sweeproute-node re-pin this exact value and their golden-vector tests pass (see the still-open C11) → `test_GoldenVector_CrossRepoParity`
 - **Forbidden Outcomes:**
@@ -47,6 +48,7 @@
   - `C3.E1`: For every sweepable quote, `netAmount > 0` and `platformFee + operatorFee + netAmount == amount` → `testFuzz_QuoteSplit_InvariantAndNeverSeizes`
   - `C3.E2`: On a successful sweep, `Swept.netAmount` reflects actual recipient balance delta (fee-on-transfer safe) and is strictly `> 0` → `test_FeeOnTransferAndMutableDecimalsSafety`
   - `C3.E3`: On any permissionless sweep with committed `operatorFeeBps > 0`, `operatorCollector` receives exact `operatorFee` → `test_OperatorFeeCannotBeBypassedBySweeper`
+  - `C3.E4`: On fee-on-transfer tokens (issue #7), every settled share (`platformFee`, `operatorFee`, and `netAmount` — both direct and escrow-deferred) is measured by actual payee or escrow balance delta. Returned `SweepResult` and emitted `Swept` values match exact received amounts for merchant, platform, and operator, sum exactly to the total actually-received balance delta (never accounting nominal pre-tax amounts that were not received), and never seize deposits: zero-arrival shares revert `InsufficientNetArrival(0)` and `arrivedNet < item.minNetAmount` reverts `BelowMinNet` → `test_FeeOnTransfer_DirectSplitMatchesReceivedDeltas`, `test_FeeOnTransfer_EscrowSplitMatchesReceivedDeltas`, `test_FeeOnTransfer_ZeroArrivalRevertsAndLeavesFundsInForwarder`, `test_FeeOnTransfer_ArrivedNetBelowMinNetReverts`
 - **Invariants:**
   - `C3.I1`: When `amount == 0 || totalFees >= amount`, `sweepable == false` and `netAmount == 0` → `testFuzz_QuoteSplit_InvariantAndNeverSeizes`, `test_SmallPaymentsNeverSeized`
 - **Forbidden Outcomes:**
@@ -77,12 +79,16 @@
 - **Path:** `rescueWrongToken`, `rescueNative` (`src/SweepFactory.sol`)
 - **Requires:**
   - `C5.R1`: `wrongToken != address(0)` and `wrongToken != pinnedToken` → `test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked`
+  - `C5.R2`: Rescue validation requires only `terms.recipient != address(0)` and `terms.recipient != address(this)` (plus `C5.R1` for `rescueWrongToken`), separated from sweep `validateTerms` so non-recipient term invalidity cannot trap funds (issue #11) → `test_InvalidTerms_RescueWrongToken_SucceedsToFixedRecipient`, `test_InvalidTerms_RescueNative_SucceedsToFixedRecipient`, `test_InvalidTerms_RescueRecipientZeroOrFactoryStillReverts`
 - **Ensures:**
   - `C5.E1`: 100% of wrong ERC-20/BEP-20 or accidental native ETH/BNB is flushed directly to `terms.recipient` → `test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked`
   - `C5.E2`: `pinnedToken` balance at the forwarder remains untouched → `test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked`
+  - `C5.E3`: Deposit addresses funded under terms invalid for sweeping (decimals mismatch, fee bps over cap, flat fee over cap, zero fee terms, operator collector invalid/equals factory, operator fee without collector, collector without operator fee, or `minGrossAmount == 0`) still allow `rescueWrongToken` and `rescueNative` to return the exact balance strictly to the full-salt-committed `terms.recipient`, with valid-terms rescue unchanged (issue #11) → `test_InvalidTerms_RescueWrongToken_SucceedsToFixedRecipient`, `test_InvalidTerms_RescueNative_SucceedsToFixedRecipient`, `test_ValidTerms_RescueUnchanged`
 - **Forbidden Outcomes:**
   - Rescuing `pinnedToken` to bypass fee splits is forbidden (`CannotRescuePinnedToken`) → `test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked`
+  - An attacker calling `rescueWrongToken` or `rescueNative` under invalid terms can never redirect rescued funds away from the full-salt-committed `terms.recipient` (issue #11) → `test_InvalidTerms_RescueAttackerCannotRedirectRecipient`
 - **Failure / Rollback:** Reverts `CannotRescuePinnedToken` or `EmptyBalance` with zero state mutation. → `test_C5_RescueFailuresRevertWithoutMutation`
+- **Failure / Rollback:** `C5.F2`: Under invalid terms, `terms.recipient == address(0)` reverts `ZeroAddress`, `terms.recipient == address(this)` reverts `InvalidPayee`, and any tampered `terms.recipient` derives a distinct empty CREATE2 address and reverts `EmptyBalance` with original balances untouched (issue #11) → `test_InvalidTerms_RescueRecipientZeroOrFactoryStillReverts`, `test_InvalidTerms_RescueAttackerCannotRedirectRecipient`
 
 ---
 
@@ -138,6 +144,18 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   `netAmount == 0`), never returned as a successful zero-fee split
   → `test_FeeRoundingNeverZeroesPlatformOrOperator`,
   `testFuzz_QuoteSplit_FeeRoundingNeverZero`
+- **Ensures:** `C7.E3`: across 6- and 18-decimal tokens, platform bps tiers
+  `100..10`, and `$1.00` flat fee (`1_000_000` micros), every sweepable
+  gross yields `platformFee == flatFee + ceil(gross * platformFeeBps / 10_000)`
+  with `platformFee > 0`, `platformFee < gross`, and exact
+  `netAmount == gross - platformFee - operatorFee`; rounding boundaries
+  (`gross * bps` divisible by `10_000` vs `+1 wei`) step by at most 1
+  unit and never round to zero; tiny gross where `fees >= gross` is
+  unsweepable (`sweepable == false`) and reverts `InsufficientForFees` on
+  `sweep` rather than executing a zero-fee sweep
+  → `test_FeeRoundingNeverZero_Decimals6And18_TiersAndFlat`,
+  `test_FeeRoundingNeverZero_BoundaryAndTinyGross`,
+  `testFuzz_FeeRoundingNeverZero_Decimals6And18`
 - **Invariants:** `C7.I1`: for all amounts and fee inputs within caps, a
   sweepable quote satisfies `platformFee + operatorFee + netAmount == gross`
   exactly with `netAmount > 0`; a non-sweepable quote has `netAmount == 0`
@@ -161,6 +179,16 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   address (`!= address(0)` and `!= address(this)`) via `claimEscrow(to)`. Payee
   `== address(this)` is forbidden everywhere (`InvalidPayee`).
   → `test_BlacklistedCollectorDoesNotTrapMerchant`, `test_BlacklistedRecipientEscrowsAndSucceeds`, `test_BlacklistedAllThreePayeesEscrowed`, `test_BlacklistedRecipientSweepManyIsolation`, `test_FeeOnTransferBlacklistedAllPayeesEscrowCreditsArrivedDelta`, `test_PayeeCannotEqualFactory`
+- **Ensures:** `C8.E2`: a receive-only collector contract (a contract with no
+  `claimEscrow`-initiating logic that cannot call `claimEscrow` itself, even if
+  its `receive`/`fallback` reverts on native calls) still receives its exact
+  `platformFee` / `operatorFee` automatically via direct push transfer during
+  `sweep()` / `sweepMany()`; if a fee receiver transfer fails/reverts or is
+  blacklisted, the exact fee moves to `pendingEscrow[collector]` (with
+  `FeeTransferDeferred`), `claimEscrow` remains restricted to the beneficiary
+  (`msg.sender`), and the merchant still receives 100% of `netAmount`
+  immediately (issue #13)
+  → `test_ReceiveOnlyCollectorReceivesExactFeesWithoutClaimLogic`, `test_RevertingOrBlacklistedFeeReceiverDoesNotBlockMerchantNet`
 - **Forbidden:** whole sweep bricked forever by one blacklisted payee
   (platform, operator, or merchant recipient), or factory-blacklisted blocking
   a sweep with clean payees, or phantom escrow credits exceeding actual token
@@ -203,13 +231,65 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   fee and operator fee again. Integrators must use a fresh `orderId` (hence
   a fresh deposit address) for a new order and must not reuse terms expecting
   the flat fee to be waived.
+- **Ensures:** `C10.E4`: repeat payments to the same deposit address use
+  explicit committed terms (issue #6): (a) a second payment to the same
+  deposit address after the first sweep, with the same terms, sweeps with
+  the full committed flat + bps platform and operator fees again (documented
+  behaviour, not a free top-up), waits/reverts below `minGrossAmount`, and
+  sweeps once after top-up to at least `minGrossAmount`; (b) different terms
+  (`recipient`, `operatorCollector`, `platformFeeBps`/`operatorFeeBps`, or
+  `orderId`) derive a distinct CREATE2 address and cannot sweep the first
+  deposit (`EmptyBalance` / `STATUS_EMPTY`); (c) an attacker replaying old
+  `sweep` or `sweepMany` calldata after the first sweep gets `EmptyBalance` /
+  `STATUS_EMPTY` (or `STATUS_FAILED` on invalid terms) with no double-pay
+  → `test_RepeatPayment_SameTermsFullFeesAndMinGrossTopUp`,
+  `test_RepeatPayment_DifferentTermsDeriveDistinctAddressAndCannotSweep`,
+  `test_RepeatPayment_AttackerReplayOldCalldataGetsEmptyNoDoublePay`
+- **Failure/Rollback:** `C10.F2`: repeat-payment calls with below-`minGrossAmount`
+  balance, mismatched terms, or replayed post-sweep calldata leave forwarder,
+  recipient, and collector balances unchanged (`BelowMinGross` / `EmptyBalance`
+  in `sweep()`, `STATUS_BELOW_MIN_GROSS` / `STATUS_EMPTY` in `sweepMany()`)
+  → `test_RepeatPayment_SameTermsFullFeesAndMinGrossTopUp`,
+  `test_RepeatPayment_DifferentTermsDeriveDistinctAddressAndCannotSweep`,
+  `test_RepeatPayment_AttackerReplayOldCalldataGetsEmptyNoDoublePay`
+- **Ensures:** `C10.E3`: multiple partial deposits to the same deposit address
+  before a sweep accumulate until `grossAmount >= minGrossAmount`, and
+  sweeping once charges the flat fee exactly once plus bps fees on the total
+  accumulated gross, paying exact platform, operator, and merchant amounts;
+  after a sweep completes, a new partial deposit cycle to the same address is
+  a new sweep that waits below `minGrossAmount` (`minGrossAmount - 1`
+  reverts `BelowMinGross`) and charges the flat fee again once
+  `minGrossAmount` is reached
+  → `test_PartialDepositsMultiInstallmentChargesFlatOnceAndExactSplits`,
+  `test_PartialCycleBoundaryAfterSweepChargesFlatAgain`
 - **Forbidden:** flat fee charged twice for one order
   → `test_PartialPaymentsPayFlatFeeOnce`
+- **Failure/Rollback:** `C10.F1`: any `sweep()` or `sweepMany()` attempt
+  between partial deposits while `grossAmount < minGrossAmount` fails
+  (`BelowMinGross` / `STATUS_BELOW_MIN_GROSS`), transfers zero tokens, leaves
+  the forwarder balance intact, and does not consume or charge the flat fee
+  → `test_SweepAttemptBetweenPartialsDoesNotConsumeFlatFee`
 
 ### C11. Real adversarial and parity evidence `[OPEN]`
 - **Invariants:** `C11.I1`: non-reentrancy is proven by an actual reentrancy
   attack test (replaces the current C4.I1 mapping, which has no attack)
   → `test_ReentrancyAttackFails`
+- **Invariants:** `C11.I2`: every externally callable, state-changing
+  `SweepFactory` entry point (`sweep`, `sweepMany`, `claimEscrow`,
+  `rescueWrongToken`, `rescueNative`, `deployForwarder`) is attacked
+  reentrantly from malicious token, recipient, and collector contracts
+  during transfer and native `receive()` hooks; `ReentrancyGuard` blocks
+  reentry into all five guarded paths (`sweep`, `sweepMany`, `claimEscrow`,
+  `rescueWrongToken`, `rescueNative`), `deployForwarder` is idempotent and
+  harmless, balances are exact to the unit for merchant, platform, and
+  operator with no double sweep/claim/rescue (issue #8)
+  → `test_Reentrancy_SweepAllPathsBlockedAndExactBalances`,
+  `test_Reentrancy_SweepManyAllPathsBlockedAndExactBalances`,
+  `test_Reentrancy_ClaimEscrowAllPathsBlockedAndExactBalances`,
+  `test_Reentrancy_RescueWrongTokenAllPathsBlockedAndExactBalances`,
+  `test_Reentrancy_RescueNativeAllPathsBlockedAndExactBalances`,
+  `test_Reentrancy_DeployForwarderSameAndFreshTermsHarmless`,
+  `test_Reentrancy_BubbledRevertInTryFlushFallsBackToEscrowSafely`
 - **Ensures:** `C11.E1`: golden vector asserts hardcoded expected deposit
   address and `sweepMany` calldata bytes derived from the Rust implementation,
   re-derived in CI → `test_GoldenVector_HardcodedRustParity`
@@ -317,3 +397,11 @@ another repo is stated as non-conforming, never claimed as parity.
   → `ci_verify_contract_clauses`
 - **Failure/Rollback:** `C14.F1`: weakening either gate, deleting the Done-gate workflow, or removing an OPEN marker without proof at the exact head to make a check pass is a contract failure; restore the gate and the marker, and only an explicit owner-approved removal or weakening marker naming the clause exempts it
   → `ci_verify_contract_clauses`
+
+### C16. Vendored dependency pinning & licence inventory (Issue #17)
+- **Ensures:** `C16.E1`: all Solidity dependencies in `lib/`, `remappings.txt`, and `foundry.toml` (including `solc_version` and any `[dependencies]`) are pinned (vendored in git or exact commit/version, never floating `*`, `^`, `~`, `latest`, `main`, or `master`)
+  → `ci_dependency_pin_and_licence_audit`
+- **Ensures:** `C16.E2`: `docs/LICENCES.md` inventories every dependency in `lib/` and `remappings.txt` with its exact version/rev, licence, and source
+  → `ci_dependency_pin_and_licence_audit`
+- **Failure/Rollback:** `C16.F1`: an unpinned or floating dependency, an unmapped `lib/` directory, a missing `LICENSE*` file, or a missing `docs/LICENCES.md` entry fails the CI probe and self-test fixtures
+  → `ci_dependency_pin_and_licence_audit`
