@@ -327,4 +327,163 @@ contract SweepFactorySweepTest is SweepFactoryTestBase {
         }
     }
 
+    function test_BlacklistedRecipientEscrowsAndSucceeds() public {
+        SweepFactory.DepositTerms memory terms = _baseTerms(
+            MERCHANT_A, OPERATOR_COLLECTOR, keccak256("bl-rec-1"), 1_000_000, 100, 200, 50_000_000
+        );
+        address dep = baseFactory.computeAddress(terms);
+        baseUsdc.mint(dep, 50_000_000);
+
+        baseUsdc.setBlacklisted(MERCHANT_A, true);
+
+        SweepFactory.SweepResult memory res = baseFactory.sweep(SweepFactory.SweepItem(terms, 0));
+        assertEq(res.status, baseFactory.STATUS_SWEPT());
+        assertEq(baseUsdc.balanceOf(PLATFORM_COLLECTOR), 1_500_000);
+        assertEq(baseUsdc.balanceOf(OPERATOR_COLLECTOR), 1_000_000);
+        assertEq(baseUsdc.balanceOf(MERCHANT_A), 0);
+        assertEq(baseFactory.pendingEscrow(MERCHANT_A), 47_500_000);
+        assertEq(res.netAmount, 47_500_000);
+
+        // Non-beneficiary cannot claim merchant's escrow
+        vm.prank(MERCHANT_B);
+        vm.expectRevert(SweepFactory.NoPendingEscrow.selector);
+        baseFactory.claimEscrow(MERCHANT_B);
+
+        // Blacklisted merchant claims escrow to clean ALT_COLLECTOR
+        vm.prank(MERCHANT_A);
+        baseFactory.claimEscrow(ALT_COLLECTOR);
+        assertEq(baseUsdc.balanceOf(ALT_COLLECTOR), 47_500_000);
+        assertEq(baseFactory.pendingEscrow(MERCHANT_A), 0);
+    }
+    function test_BlacklistedAllThreePayeesEscrowed() public {
+        SweepFactory.DepositTerms memory terms = _baseTerms(
+            MERCHANT_A, OPERATOR_COLLECTOR, keccak256("bl-all-3"), 1_000_000, 100, 200, 50_000_000
+        );
+        address dep = baseFactory.computeAddress(terms);
+        baseUsdc.mint(dep, 50_000_000);
+
+        baseUsdc.setBlacklisted(PLATFORM_COLLECTOR, true);
+        baseUsdc.setBlacklisted(OPERATOR_COLLECTOR, true);
+        baseUsdc.setBlacklisted(MERCHANT_A, true);
+
+        SweepFactory.SweepResult memory res = baseFactory.sweep(SweepFactory.SweepItem(terms, 0));
+        assertEq(res.status, baseFactory.STATUS_SWEPT());
+        assertEq(baseUsdc.balanceOf(dep), 0);
+        assertEq(baseFactory.pendingEscrow(PLATFORM_COLLECTOR), 1_500_000);
+        assertEq(baseFactory.pendingEscrow(OPERATOR_COLLECTOR), 1_000_000);
+        assertEq(baseFactory.pendingEscrow(MERCHANT_A), 47_500_000);
+
+        vm.prank(PLATFORM_COLLECTOR);
+        baseFactory.claimEscrow(ALT_COLLECTOR);
+        vm.prank(OPERATOR_COLLECTOR);
+        baseFactory.claimEscrow(ALT_COLLECTOR);
+        vm.prank(MERCHANT_A);
+        baseFactory.claimEscrow(ALT_COLLECTOR);
+        assertEq(baseUsdc.balanceOf(ALT_COLLECTOR), 50_000_000);
+    }
+    function test_BlacklistedRecipientSweepManyIsolation() public {
+        SweepFactory.DepositTerms memory tBlocked = _baseTerms(
+            MERCHANT_A, OPERATOR_COLLECTOR, keccak256("bl-many-1"), 1_000_000, 100, 200, 50_000_000
+        );
+        SweepFactory.DepositTerms memory tClean = _baseTerms(
+            MERCHANT_B, OPERATOR_COLLECTOR, keccak256("bl-many-2"), 1_000_000, 100, 200, 50_000_000
+        );
+        baseUsdc.mint(baseFactory.computeAddress(tBlocked), 50_000_000);
+        baseUsdc.mint(baseFactory.computeAddress(tClean), 50_000_000);
+        baseUsdc.setBlacklisted(MERCHANT_A, true);
+
+        SweepFactory.SweepItem[] memory batch = new SweepFactory.SweepItem[](2);
+        batch[0] = SweepFactory.SweepItem(tBlocked, 0);
+        batch[1] = SweepFactory.SweepItem(tClean, 0);
+        SweepFactory.SweepResult[] memory results = baseFactory.sweepMany(batch);
+
+        assertEq(results[0].status, baseFactory.STATUS_SWEPT());
+        assertEq(results[1].status, baseFactory.STATUS_SWEPT());
+        assertEq(baseFactory.pendingEscrow(MERCHANT_A), 47_500_000);
+        assertEq(baseUsdc.balanceOf(MERCHANT_B), 47_500_000);
+        assertEq(baseUsdc.balanceOf(PLATFORM_COLLECTOR), 3_000_000);
+        assertEq(baseUsdc.balanceOf(OPERATOR_COLLECTOR), 2_000_000);
+    }
+    function test_BlacklistedFactoryRevertsEscrowPullAndLeavesFundsInForwarder() public {
+        SweepFactory.DepositTerms memory terms = _baseTerms(
+            MERCHANT_A, address(0), keccak256("bl-fac-1"), 1_000_000, 100, 0, 50_000_000
+        );
+        address dep = baseFactory.computeAddress(terms);
+        baseUsdc.mint(dep, 50_000_000);
+
+        baseUsdc.setBlacklisted(MERCHANT_A, true);
+        baseUsdc.setBlacklisted(address(baseFactory), true);
+
+        vm.expectRevert(SweepFactory.EscrowPullFailed.selector);
+        baseFactory.sweep(SweepFactory.SweepItem(terms, 0));
+        // Funds stay untouched & recoverable in the forwarder (never seized)
+        assertEq(baseUsdc.balanceOf(dep), 50_000_000);
+        assertEq(baseFactory.pendingEscrow(MERCHANT_A), 0);
+
+        // Once factory is unblacklisted, sweep succeeds and escrows recipient's net safely
+        baseUsdc.setBlacklisted(address(baseFactory), false);
+        SweepFactory.SweepResult memory res = baseFactory.sweep(SweepFactory.SweepItem(terms, 0));
+        assertEq(res.status, baseFactory.STATUS_SWEPT());
+        assertEq(baseFactory.pendingEscrow(MERCHANT_A), 48_500_000);
+    }
+    function test_BlacklistedFactoryCleanMerchantSucceeds() public {
+        SweepFactory.DepositTerms memory terms = _baseTerms(
+            MERCHANT_A, OPERATOR_COLLECTOR, keccak256("bl-fac-clean"), 1_000_000, 100, 200, 50_000_000
+        );
+        address dep = baseFactory.computeAddress(terms);
+        baseUsdc.mint(dep, 50_000_000);
+        // Factory itself is blacklisted, but merchant and collectors are clean -> sweep MUST succeed.
+        baseUsdc.setBlacklisted(address(baseFactory), true);
+
+        SweepFactory.SweepResult memory res = baseFactory.sweep(SweepFactory.SweepItem(terms, 0));
+        assertEq(res.status, baseFactory.STATUS_SWEPT());
+        assertEq(baseUsdc.balanceOf(PLATFORM_COLLECTOR), 1_500_000);
+        assertEq(baseUsdc.balanceOf(OPERATOR_COLLECTOR), 1_000_000);
+        assertEq(baseUsdc.balanceOf(MERCHANT_A), 47_500_000);
+        assertEq(baseUsdc.balanceOf(dep), 0);
+    }
+    function test_FeeOnTransferBlacklistedAllPayeesEscrowCreditsArrivedDelta() public {
+        MockToken fot = new MockToken("FoTUSD", 6, false);
+        fot.setTaxBps(200); // 2% transfer tax
+        SweepFactory f = new SweepFactory(PLATFORM_COLLECTOR, address(fot), 6);
+
+        SweepFactory.DepositTerms memory terms = SweepFactory.DepositTerms({
+            recipient: MERCHANT_A,
+            operatorCollector: OPERATOR_COLLECTOR,
+            orderId: keccak256("fot-bl-all"),
+            token: address(fot),
+            expectedDecimals: 6,
+            flatFeeUsdMicros: 1_000_000,
+            platformFeeBps: 100,
+            operatorFeeBps: 200,
+            minGrossAmount: 50_000_000
+        });
+        address dep = f.computeAddress(terms);
+        fot.mint(dep, 50_000_000);
+
+        fot.setBlacklisted(PLATFORM_COLLECTOR, true);
+        fot.setBlacklisted(OPERATOR_COLLECTOR, true);
+        fot.setBlacklisted(MERCHANT_A, true);
+
+        SweepFactory.SweepResult memory res = f.sweep(SweepFactory.SweepItem(terms, 0));
+        assertEq(res.status, f.STATUS_SWEPT());
+        uint256 escPlat = f.pendingEscrow(PLATFORM_COLLECTOR);
+        uint256 escOp = f.pendingEscrow(OPERATOR_COLLECTOR);
+        uint256 escMerc = f.pendingEscrow(MERCHANT_A);
+        // Must strictly reflect arrived delta (2% tax removed -> 1_470_000, 980_000, 46_550_000)
+        assertEq(escPlat, 1_470_000);
+        assertEq(escOp, 980_000);
+        assertEq(escMerc, 46_550_000);
+        // Solvency invariant: sum of escrow credits MUST equal actual contract balance
+        assertEq(escPlat + escOp + escMerc, fot.balanceOf(address(f)));
+        assertEq(fot.balanceOf(dep), 0);
+
+        vm.prank(PLATFORM_COLLECTOR);
+        f.claimEscrow(ALT_COLLECTOR);
+        vm.prank(OPERATOR_COLLECTOR);
+        f.claimEscrow(ALT_COLLECTOR);
+        vm.prank(MERCHANT_A);
+        f.claimEscrow(ALT_COLLECTOR);
+        assertEq(fot.balanceOf(address(f)), 0);
+    }
 }

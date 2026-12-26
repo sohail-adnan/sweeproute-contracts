@@ -174,6 +174,12 @@ contract SweepFactory is ReentrancyGuard {
         uint256 amount
     );
 
+    event RecipientTransferDeferred(
+        address indexed forwarder,
+        address indexed recipient,
+        uint256 amount
+    );
+
     event EscrowClaimed(
         address indexed beneficiary,
         address indexed to,
@@ -206,6 +212,7 @@ contract SweepFactory is ReentrancyGuard {
     error TokenDecimalsChanged(uint8 current, uint8 expected);
     error NoPendingEscrow();
     error EscrowPullFailed();
+    error InvalidPayee();
 
     // -------------------------------------------------------------------------
     // Constructor (Zero Admin Keys)
@@ -218,6 +225,9 @@ contract SweepFactory is ReentrancyGuard {
     ) {
         if (platformFeeCollector_ == address(0) || pinnedToken_ == address(0)) {
             revert ZeroAddress();
+        }
+        if (platformFeeCollector_ == address(this)) {
+            revert InvalidPayee();
         }
         if (pinnedDecimals_ > MAX_TOKEN_DECIMALS) {
             revert InvalidDecimals(pinnedDecimals_, MAX_TOKEN_DECIMALS);
@@ -239,6 +249,9 @@ contract SweepFactory is ReentrancyGuard {
 
     function validateTerms(DepositTerms calldata terms) public view {
         if (terms.recipient == address(0)) revert ZeroAddress();
+        if (terms.recipient == address(this) || terms.operatorCollector == address(this)) {
+            revert InvalidPayee();
+        }
         if (terms.token != pinnedToken) revert InvalidToken(terms.token, pinnedToken);
         if (terms.expectedDecimals != pinnedDecimals) {
             revert InvalidDecimals(terms.expectedDecimals, pinnedDecimals);
@@ -567,30 +580,13 @@ contract SweepFactory is ReentrancyGuard {
 
         DepositForwarder forwarder = DepositForwarder(payable(res.forwarder));
         if (res.platformFee > 0) {
-            if (!forwarder.tryFlushToken(pinnedToken, platformFeeCollector, res.platformFee)) {
-                // Collector blocked (e.g. issuer blacklist): pull into contract escrow so merchant is never trapped.
-                if (!forwarder.tryFlushToken(pinnedToken, address(this), res.platformFee)) {
-                    revert EscrowPullFailed();
-                }
-                pendingEscrow[platformFeeCollector] += res.platformFee;
-                emit FeeTransferDeferred(res.forwarder, platformFeeCollector, res.platformFee);
-            }
+            _settleFee(forwarder, res.forwarder, platformFeeCollector, res.platformFee);
         }
         if (res.operatorFee > 0) {
-            if (!forwarder.tryFlushToken(pinnedToken, terms.operatorCollector, res.operatorFee)) {
-                if (!forwarder.tryFlushToken(pinnedToken, address(this), res.operatorFee)) {
-                    revert EscrowPullFailed();
-                }
-                pendingEscrow[terms.operatorCollector] += res.operatorFee;
-                emit FeeTransferDeferred(res.forwarder, terms.operatorCollector, res.operatorFee);
-            }
+            _settleFee(forwarder, res.forwarder, terms.operatorCollector, res.operatorFee);
         }
 
-        // Measure actual arrived balance on recipient to handle fee-on-transfer tokens honestly.
-        uint256 beforeBal = IERC20(pinnedToken).balanceOf(terms.recipient);
-        forwarder.flushTokenBalance(pinnedToken, terms.recipient);
-        uint256 arrivedNet = IERC20(pinnedToken).balanceOf(terms.recipient) - beforeBal;
-        if (arrivedNet == 0) revert InsufficientNetArrival(0);
+        uint256 arrivedNet = _settleRecipient(forwarder, res.forwarder, terms.recipient);
         res.netAmount = arrivedNet;
 
         res.status = STATUS_SWEPT;
@@ -607,9 +603,53 @@ contract SweepFactory is ReentrancyGuard {
         );
     }
 
-    /// @notice Allows a previously blocked fee collector to pull their deferred escrow to any alternate address.
+    /// @notice Transfers a fee share to `collector`, escrowing exact arrived delta if blocked.
+    function _settleFee(
+        DepositForwarder forwarder,
+        address forwarderAddr,
+        address collector,
+        uint256 amount
+    ) private {
+        if (forwarder.tryFlushToken(pinnedToken, collector, amount)) {
+            return;
+        }
+        uint256 beforeEscrow = IERC20(pinnedToken).balanceOf(address(this));
+        if (!forwarder.tryFlushToken(pinnedToken, address(this), amount)) {
+            revert EscrowPullFailed();
+        }
+        uint256 arrived = IERC20(pinnedToken).balanceOf(address(this)) - beforeEscrow;
+        if (arrived == 0) revert InsufficientNetArrival(0);
+        pendingEscrow[collector] += arrived;
+        emit FeeTransferDeferred(forwarderAddr, collector, arrived);
+    }
+
+    /// @notice Transfers remaining balance to `recipient`, falling back to pull-escrow if blocked.
+    function _settleRecipient(
+        DepositForwarder forwarder,
+        address forwarderAddr,
+        address recipient
+    ) private returns (uint256 arrivedNet) {
+        uint256 remainingNet = IERC20(pinnedToken).balanceOf(forwarderAddr);
+        uint256 beforeBal = IERC20(pinnedToken).balanceOf(recipient);
+        if (forwarder.tryFlushToken(pinnedToken, recipient, remainingNet)) {
+            arrivedNet = IERC20(pinnedToken).balanceOf(recipient) - beforeBal;
+            if (arrivedNet == 0) revert InsufficientNetArrival(0);
+            return arrivedNet;
+        }
+        uint256 beforeEscrow = IERC20(pinnedToken).balanceOf(address(this));
+        if (!forwarder.tryFlushToken(pinnedToken, address(this), remainingNet)) {
+            revert EscrowPullFailed();
+        }
+        arrivedNet = IERC20(pinnedToken).balanceOf(address(this)) - beforeEscrow;
+        if (arrivedNet == 0) revert InsufficientNetArrival(0);
+        pendingEscrow[recipient] += arrivedNet;
+        emit RecipientTransferDeferred(forwarderAddr, recipient, arrivedNet);
+    }
+
+    /// @notice Allows a previously blocked payee to pull their deferred escrow to any alternate address.
     function claimEscrow(address to) external nonReentrant returns (uint256 amount) {
         if (to == address(0)) revert ZeroAddress();
+        if (to == address(this)) revert InvalidPayee();
         amount = pendingEscrow[msg.sender];
         if (amount == 0) revert NoPendingEscrow();
         pendingEscrow[msg.sender] = 0;
