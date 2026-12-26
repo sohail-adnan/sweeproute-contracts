@@ -203,6 +203,27 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   fee and operator fee again. Integrators must use a fresh `orderId` (hence
   a fresh deposit address) for a new order and must not reuse terms expecting
   the flat fee to be waived.
+- **Ensures:** `C10.E3`: repeat payments to the same deposit address use
+  explicit committed terms (issue #6): (a) a second payment to the same
+  deposit address after the first sweep, with the same terms, sweeps with
+  the full committed flat + bps platform and operator fees again (documented
+  behaviour, not a free top-up), waits/reverts below `minGrossAmount`, and
+  sweeps once after top-up to at least `minGrossAmount`; (b) different terms
+  (`recipient`, `operatorCollector`, `platformFeeBps`/`operatorFeeBps`, or
+  `orderId`) derive a distinct CREATE2 address and cannot sweep the first
+  deposit (`EmptyBalance` / `STATUS_EMPTY`); (c) an attacker replaying old
+  `sweep` or `sweepMany` calldata after the first sweep gets `EmptyBalance` /
+  `STATUS_EMPTY` (or `STATUS_FAILED` on invalid terms) with no double-pay
+  → `test_RepeatPayment_SameTermsFullFeesAndMinGrossTopUp`,
+  `test_RepeatPayment_DifferentTermsDeriveDistinctAddressAndCannotSweep`,
+  `test_RepeatPayment_AttackerReplayOldCalldataGetsEmptyNoDoublePay`
+- **Failure/Rollback:** `C10.F1`: repeat-payment calls with below-`minGrossAmount`
+  balance, mismatched terms, or replayed post-sweep calldata leave forwarder,
+  recipient, and collector balances unchanged (`BelowMinGross` / `EmptyBalance`
+  in `sweep()`, `STATUS_BELOW_MIN_GROSS` / `STATUS_EMPTY` in `sweepMany()`)
+  → `test_RepeatPayment_SameTermsFullFeesAndMinGrossTopUp`,
+  `test_RepeatPayment_DifferentTermsDeriveDistinctAddressAndCannotSweep`,
+  `test_RepeatPayment_AttackerReplayOldCalldataGetsEmptyNoDoublePay`
 - **Forbidden:** flat fee charged twice for one order
   → `test_PartialPaymentsPayFlatFeeOnce`
 
