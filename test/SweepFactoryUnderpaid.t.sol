@@ -5,7 +5,7 @@ import {SweepFactory} from "../src/SweepFactory.sol";
 import {SweepFactoryTestBase} from "./SweepFactoryBase.t.sol";
 
 contract SweepFactoryUnderpaidTest is SweepFactoryTestBase {
-    function test_UnderpaidBelowMinGrossRecoveredInFull() public {
+    function test_UnderpaidBelowMinGrossRecoveredWithFees() public {
         SweepFactory.DepositTerms memory terms = _baseTerms(
             MERCHANT_A, OPERATOR_COLLECTOR, keccak256("underpaid-base"), 1_000_000, 100, 200, 50_000_000
         );
@@ -17,11 +17,13 @@ contract SweepFactoryUnderpaidTest is SweepFactoryTestBase {
 
         vm.prank(MERCHANT_A);
         uint256 recovered = baseFactory.recoverUnderpaid(terms);
-        assertEq(recovered, 20_000_000);
+        // Exact committed split charged: platform $1 flat + 1% = $1.20,
+        // operator 2% = $0.40, merchant net $18.40 (no fee evasion).
+        assertEq(recovered, 18_400_000);
         assertEq(baseUsdc.balanceOf(dep), 0);
-        assertEq(baseUsdc.balanceOf(MERCHANT_A), 20_000_000);
-        assertEq(baseUsdc.balanceOf(PLATFORM_COLLECTOR), 0);
-        assertEq(baseUsdc.balanceOf(OPERATOR_COLLECTOR), 0);
+        assertEq(baseUsdc.balanceOf(MERCHANT_A), 18_400_000);
+        assertEq(baseUsdc.balanceOf(PLATFORM_COLLECTOR), 1_200_000);
+        assertEq(baseUsdc.balanceOf(OPERATOR_COLLECTOR), 400_000);
 
         // Also verify 18-decimal BSC USDT underpaid recovery.
         SweepFactory.DepositTerms memory bscT = _bscTerms(
@@ -35,9 +37,10 @@ contract SweepFactoryUnderpaidTest is SweepFactoryTestBase {
 
         vm.prank(MERCHANT_A);
         uint256 bscRecovered = bscFactory.recoverUnderpaid(bscT);
-        assertEq(bscRecovered, 12 * 1e18);
+        assertEq(bscRecovered, 10_880_000_000_000_000_000);
         assertEq(bscUsdt.balanceOf(bscDep), 0);
-        assertEq(bscUsdt.balanceOf(MERCHANT_A), 12 * 1e18);
+        assertEq(bscUsdt.balanceOf(MERCHANT_A), 10_880_000_000_000_000_000);
+        assertEq(bscUsdt.balanceOf(PLATFORM_COLLECTOR), 1_120_000_000_000_000_000);
     }
 
     function test_DustDepositRecoveredInFull() public {
@@ -101,12 +104,13 @@ contract SweepFactoryUnderpaidTest is SweepFactoryTestBase {
         baseUsdc.setBlacklisted(MERCHANT_A, true);
         vm.prank(MERCHANT_A);
         uint256 escrowed = baseFactory.recoverUnderpaid(committed);
-        assertEq(escrowed, 15_000_000);
+        // Net after $1.15 platform + $0.30 operator fees is escrowed.
+        assertEq(escrowed, 13_550_000);
         assertEq(baseUsdc.balanceOf(dep), 0);
-        assertEq(baseFactory.pendingEscrow(MERCHANT_A), 15_000_000);
+        assertEq(baseFactory.pendingEscrow(MERCHANT_A), 13_550_000);
         vm.prank(MERCHANT_A);
         baseFactory.claimEscrow(ALT_COLLECTOR);
-        assertEq(baseUsdc.balanceOf(ALT_COLLECTOR), 15_000_000);
+        assertEq(baseUsdc.balanceOf(ALT_COLLECTOR), 13_550_000);
     }
 
     function test_UnderpaidTopUpThenNormalSweepPaysFlatFeeOnce() public {
@@ -145,13 +149,13 @@ contract SweepFactoryUnderpaidTest is SweepFactoryTestBase {
         baseUsdc.mint(dep, 10_000_000);
 
         vm.prank(MERCHANT_A);
-        assertEq(baseFactory.recoverUnderpaid(terms), 10_000_000);
-        assertEq(baseUsdc.balanceOf(MERCHANT_A), 10_000_000);
+        assertEq(baseFactory.recoverUnderpaid(terms), 8_900_000);
+        assertEq(baseUsdc.balanceOf(MERCHANT_A), 8_900_000);
 
         vm.prank(MERCHANT_A);
         vm.expectRevert(abi.encodeWithSelector(SweepFactory.EmptyBalance.selector, dep));
         baseFactory.recoverUnderpaid(terms);
-        assertEq(baseUsdc.balanceOf(MERCHANT_A), 10_000_000);
+        assertEq(baseUsdc.balanceOf(MERCHANT_A), 8_900_000);
     }
 
     function test_UnderpaidRecoveryZeroBalanceReverts() public {
