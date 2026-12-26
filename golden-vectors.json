@@ -1,0 +1,111 @@
+{
+  "schema": "sweeproute-golden-vectors/v1",
+  "source_of_truth": "sohail-adnan/sweeproute-contracts src/SweepFactory.sol + test/SweepFactoryGolden.t.sol",
+  "contracts_rev_audited": "4b05fcbeb408c67b3f722fc603139991a53cf6a9",
+  "init_code_hash": "0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2",
+  "stale_init_code_hash_forbidden": "0x676b5e0c561dedc9e794f256bead8c50e099a00ec6b19424a6e0d69baf7db072",
+  "constants": {
+    "bps_denominator": 10000,
+    "usd_micros_scale": 1000000,
+    "max_platform_flat_usd_micros": 1000000,
+    "max_platform_fee_bps": 100,
+    "max_operator_fee_bps": 1500,
+    "max_batch_size": 50,
+    "max_token_decimals": 36
+  },
+  "chains": [
+    {
+      "chain_id": 8453,
+      "name": "Base Mainnet",
+      "token_symbol": "USDC",
+      "token_address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "token_decimals": 6
+    },
+    {
+      "chain_id": 84532,
+      "name": "Base Sepolia",
+      "token_symbol": "USDC",
+      "token_address": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "token_decimals": 6
+    },
+    {
+      "chain_id": 56,
+      "name": "BNB Smart Chain Mainnet",
+      "token_symbol": "USDT",
+      "token_address": "0x55d398326f99059fF775485246999027B3197955",
+      "token_decimals": 18
+    },
+    {
+      "chain_id": 97,
+      "name": "BNB Smart Chain Testnet",
+      "token_symbol": "USDT",
+      "token_address": null,
+      "token_decimals": 18,
+      "note": "token unpinned; operator env-pin required, no default"
+    }
+  ],
+  "golden_vector": {
+    "chain_id": 8453,
+    "factory": "0x1d1499e622D69689cdf9004d05Ec547d650Ff211",
+    "terms": {
+      "recipient": "0x000000000000000000000000000000000000A001",
+      "operator_collector": "0x00000000000000000000000000000000000009E2",
+      "order_id_preimage": "golden-order-1",
+      "order_id": "0xf6abcee61f40318133e4923c1b9779e013fcc05f3b827ed187b2989b744ec146",
+      "token": "0xa0Cb889707d426A7A386870A03bc70d1b0697598",
+      "expected_decimals": 6,
+      "flat_fee_usd_micros": 1000000,
+      "platform_fee_bps": 100,
+      "operator_fee_bps": 200,
+      "min_gross_amount": 50000000,
+      "min_net_amount": 0
+    },
+    "salt": "0x545cb0d85983f3ccbbac5736bf40fd8b61c46400a8399acedcb56044105cdfa5",
+    "deposit_address": "0xd236E1DC5e7Af453357ba92711b7f58C319b909E",
+    "sweep_many_calldata": "0xde7b466200000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000a00100000000000000000000000000000000000000000000000000000000000009e2f6abcee61f40318133e4923c1b9779e013fcc05f3b827ed187b2989b744ec146000000000000000000000000a0cb889707d426a7a386870a03bc70d1b0697598000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000006400000000000000000000000000000000000000000000000000000000000000c80000000000000000000000000000000000000000000000000000000002faf0800000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "fee_vectors": [
+    {
+      "amount": 50000000,
+      "decimals": 6,
+      "flat_fee_usd_micros": 1000000,
+      "platform_fee_bps": 100,
+      "operator_fee_bps": 0,
+      "sweepable": true,
+      "platform_fee": 1500000,
+      "operator_fee": 0,
+      "net_amount": 48500000
+    },
+    {
+      "amount": 100000000000000000000,
+      "decimals": 18,
+      "flat_fee_usd_micros": 1000000,
+      "platform_fee_bps": 100,
+      "operator_fee_bps": 250,
+      "sweepable": true,
+      "platform_fee": 2000000000000000000,
+      "operator_fee": 2500000000000000000,
+      "net_amount": 95500000000000000000
+    },
+    {
+      "amount": 500000,
+      "decimals": 6,
+      "flat_fee_usd_micros": 1000000,
+      "platform_fee_bps": 100,
+      "operator_fee_bps": 0,
+      "sweepable": false,
+      "net_amount": 0
+    },
+    {
+      "note": "ceiling, not floor: ceil_bps_fee(999,100)=10; ceil_bps_fee(1,100)=1; zero-fee terms unsweepable"
+    }
+  ],
+  "sweep_item_status_codes": {
+    "0": "STATUS_SWEPT",
+    "1": "STATUS_EMPTY",
+    "2": "STATUS_BELOW_MIN_GROSS",
+    "3": "STATUS_INSUFFICIENT_FOR_FEES",
+    "4": "STATUS_BELOW_MIN_NET",
+    "5": "STATUS_FAILED"
+  }
+}
