@@ -30,7 +30,7 @@
   - `C2.E1`: Salt commits `block.chainid`, `address(this)`, `recipient`, `operatorCollector`, `orderId`, `token`, `expectedDecimals`, `flatFeeUsdMicros`, `platformFeeBps`, `operatorFeeBps`, `minGrossAmount` → `test_GoldenVector_CrossRepoParity`, `test_ChainIdChangesDerivedSalt`
   - `C2.E2`: Changing `recipient`, `operatorFeeBps`, or `chainId` derives a distinct CREATE2 address → `test_CannotRedirectFundsFromSaltCommittedRecipient`, `test_OperatorFeeCannotBeBypassedBySweeper`, `test_ChainIdChangesDerivedSalt`
 - **Invariants:**
-  - `C2.I1`: `INIT_CODE_HASH == 0x81eab3d4a2ea1996eb21a07ec2db2f1771fd9819abbb88cc568e9cd35657e7dd` matches Rust repos byte-for-byte → `test_GoldenVector_CrossRepoParity`
+  - `C2.I1`: `INIT_CODE_HASH == 0x81eab3d4a2ea1996eb21a07ec2db2f1771fd9819abbb88cc568e9cd35657e7dd` is the contracts-repo pinned value (changed by the issue #3 fee-rounding fix); the Rust repos still pin the previous hash, so cross-repo byte-for-byte parity is UNPROVEN until sweeproute-cloud and sweeproute-node re-pin this exact value and their golden-vector tests pass (see the still-open C11) → `test_GoldenVector_CrossRepoParity`
 - **Forbidden Outcomes:**
   - Funds can never be redirected away from the salt-committed `recipient` → `test_CannotRedirectFundsFromSaltCommittedRecipient`
   - A permissionless sweeper can never drop or lower the committed `operatorFeeBps` → `test_OperatorFeeCannotBeBypassedBySweeper`

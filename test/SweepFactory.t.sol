@@ -575,8 +575,10 @@ contract SweepFactoryTest is Test {
     }
 
     function test_GoldenVector_HardcodedRustParity() public {
-        // Re-derived independently in Rust (`sweeproute-evm` and `sweeproute-node/src/create2.rs`)
-        // and updated after adding `tryFlushToken` to DepositForwarder.
+        // Hardcoded contracts-repo golden vector. Rust re-derivation is
+        // UNPROVEN for the current INIT_CODE_HASH until sweeproute-cloud and
+        // sweeproute-node re-pin it (CONTRACTS.md C2.I1/C11); do not read
+        // this test as cross-repo parity proof.
         vm.chainId(8453);
         MockToken tok = new MockToken("USDC", 6, false);
         SweepFactory f = new SweepFactory(PLATFORM_COLLECTOR, address(tok), 6);
@@ -617,8 +619,9 @@ contract SweepFactoryTest is Test {
     }
 
     function test_GoldenVector_CrossRepoParity() public {
-        // Standalone cross-repo parity check matching sweeproute-cloud (crates/core, crates/evm)
-        // and sweeproute-node (src/create2.rs) without delegating to another test function.
+        // Standalone contracts-repo golden-vector check (no delegation to
+        // another test). Cross-repo parity with sweeproute-cloud/node is
+        // UNPROVEN until they re-pin the current INIT_CODE_HASH (C2.I1/C11).
         vm.chainId(8453);
         MockToken tok = new MockToken("USDC", 6, false);
         SweepFactory f = new SweepFactory(PLATFORM_COLLECTOR, address(tok), 6);
@@ -642,22 +645,22 @@ contract SweepFactoryTest is Test {
         assertEq(
             f.INIT_CODE_HASH(),
             bytes32(0x81eab3d4a2ea1996eb21a07ec2db2f1771fd9819abbb88cc568e9cd35657e7dd),
-            "INIT_CODE_HASH must match Rust repos"
+            "INIT_CODE_HASH must match contracts-repo pinned value (Rust re-pin pending)"
         );
         assertEq(
             salt,
             bytes32(0x545cb0d85983f3ccbbac5736bf40fd8b61c46400a8399acedcb56044105cdfa5),
-            "derived salt must match Rust repos"
+            "derived salt must match contracts-repo golden vector"
         );
         assertEq(
             pred,
             0x20f73453ED4eF3a117c5f5d7dD2C4B95ad598487,
-            "CREATE2 deposit address must match Rust repos"
+            "CREATE2 deposit address must match contracts-repo golden vector (Rust re-pin pending)"
         );
         assertEq(
             calldataBytes,
             hex"de7b466200000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000a00100000000000000000000000000000000000000000000000000000000000009e2f6abcee61f40318133e4923c1b9779e013fcc05f3b827ed187b2989b744ec146000000000000000000000000a0cb889707d426a7a386870a03bc70d1b0697598000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000006400000000000000000000000000000000000000000000000000000000000000c80000000000000000000000000000000000000000000000000000000002faf0800000000000000000000000000000000000000000000000000000000000000000",
-            "sweepMany calldata must match Rust repos"
+            "sweepMany calldata must match contracts-repo golden vector"
         );
     }
 
