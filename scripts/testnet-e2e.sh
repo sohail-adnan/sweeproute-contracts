@@ -84,15 +84,19 @@ read -r FACTORY FACTORY_TX _ <<<"$(deploy SweepFactory "constructor(address,addr
 [ -n "$TOKEN" ] && [ -n "$FACTORY" ] || { echo "FAIL: deploy failed" >&2; exit 1; }
 echo "token=$TOKEN factory=$FACTORY"
 
-SCALE=$((10 ** DECIMALS))
-GROSS=$((50 * SCALE))                 # 50.00 tUSD
-PLATFORM_FEE=$((SCALE + GROSS / 100)) # $1.00 flat + 1.00%
-OPERATOR_FEE=$((GROSS * 2 / 100))     # 2.00%
-NET=$((GROSS - PLATFORM_FEE - OPERATOR_FEE))
+# Big-integer math via python3: at 18 decimals (BSC) gross is 5e19, which
+# overflows bash signed 64-bit arithmetic and would corrupt the terms.
+read -r GROSS PLATFORM_FEE OPERATOR_FEE NET <<<"$(python3 -c "
+scale = 10 ** $DECIMALS
+gross = 50 * scale                    # 50.00 tUSD
+platform = scale + gross // 100       # \$1.00 flat + 1.00%
+operator = gross * 2 // 100           # 2.00%
+print(gross, platform, operator, gross - platform - operator)")"
 ORDER_ID="$(cast keccak "sweeproute-e2e-$(date +%s)-$PAYER")"
 TERMS="($MERCHANT,$OPERATOR,$ORDER_ID,$TOKEN,$DECIMALS,1000000,100,200,$GROSS)"
 FORWARDER="$(cast call "$FACTORY" "computeAddress((address,address,bytes32,address,uint8,uint32,uint16,uint16,uint256))(address)" "$TERMS" --rpc-url "$RPC_URL")"
-echo "forwarder=$FORWARDER gross=$GROSS platform_fee=$PLATFORM_FEE operator_fee=$OPERATOR_FEE net=$NET"
+INIT_CODE_HASH="$(cast call "$FACTORY" "INIT_CODE_HASH()(bytes32)" --rpc-url "$RPC_URL")"
+echo "forwarder=$FORWARDER init_code_hash=$INIT_CODE_HASH gross=$GROSS platform_fee=$PLATFORM_FEE operator_fee=$OPERATOR_FEE net=$NET"
 
 M0="$(bal "$TOKEN" "$MERCHANT")"; O0="$(bal "$TOKEN" "$OPERATOR")"; P0="$(bal "$TOKEN" "$PLATFORM")"
 send "$TOKEN" "mint(address,uint256)" "$PAYER" "$GROSS" >/dev/null
@@ -121,7 +125,7 @@ M1="$(bal "$TOKEN" "$MERCHANT")"; O1="$(bal "$TOKEN" "$OPERATOR")"; P1="$(bal "$
 python3 - "$EVIDENCE" <<PYEOF
 import json, sys
 ev = {
-  "chain": "$CHAIN", "chain_id": $CHAIN_ID, "rpc_url": "$RPC_URL",
+  "chain": "$CHAIN", "chain_id": $CHAIN_ID, "init_code_hash": "$INIT_CODE_HASH",
   "payer": "$PAYER", "token_mock_tusd": "$TOKEN", "factory": "$FACTORY",
   "forwarder": "$FORWARDER", "merchant": "$MERCHANT", "operator": "$OPERATOR",
   "platform": "$PLATFORM", "order_id": "$ORDER_ID", "decimals": $DECIMALS,
