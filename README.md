@@ -14,7 +14,7 @@ Immutable, zero-admin, zero-oracle, non-custodial CREATE2 sweep contracts for v1
 - **Vendored reproducible build:** OpenZeppelin `v5.3.0` and `forge-std` vendored under `lib/` — fresh clones run `forge test` with zero extra steps.
 
 ## Verified `INIT_CODE_HASH`
-`0x81eab3d4a2ea1996eb21a07ec2db2f1771fd9819abbb88cc568e9cd35657e7dd` (`solc 0.8.24`, `evm_version = "paris"`, optimizer `200` runs).
+`0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2` (`solc 0.8.24`, `evm_version = "paris"`, optimizer `200` runs).
 
 ## Test & Deploy
 ```bash
