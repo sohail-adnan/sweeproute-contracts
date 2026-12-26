@@ -79,12 +79,16 @@
 - **Path:** `rescueWrongToken`, `rescueNative` (`src/SweepFactory.sol`)
 - **Requires:**
   - `C5.R1`: `wrongToken != address(0)` and `wrongToken != pinnedToken` → `test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked`
+  - `C5.R2`: Rescue validation requires only `terms.recipient != address(0)` and `terms.recipient != address(this)` (plus `C5.R1` for `rescueWrongToken`), separated from sweep `validateTerms` so non-recipient term invalidity cannot trap funds (issue #11) → `test_InvalidTerms_RescueWrongToken_SucceedsToFixedRecipient`, `test_InvalidTerms_RescueNative_SucceedsToFixedRecipient`, `test_InvalidTerms_RescueRecipientZeroOrFactoryStillReverts`
 - **Ensures:**
   - `C5.E1`: 100% of wrong ERC-20/BEP-20 or accidental native ETH/BNB is flushed directly to `terms.recipient` → `test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked`
   - `C5.E2`: `pinnedToken` balance at the forwarder remains untouched → `test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked`
+  - `C5.E3`: Deposit addresses funded under terms invalid for sweeping (decimals mismatch, fee bps over cap, flat fee over cap, zero fee terms, operator collector invalid/equals factory, operator fee without collector, collector without operator fee, or `minGrossAmount == 0`) still allow `rescueWrongToken` and `rescueNative` to return the exact balance strictly to the full-salt-committed `terms.recipient`, with valid-terms rescue unchanged (issue #11) → `test_InvalidTerms_RescueWrongToken_SucceedsToFixedRecipient`, `test_InvalidTerms_RescueNative_SucceedsToFixedRecipient`, `test_ValidTerms_RescueUnchanged`
 - **Forbidden Outcomes:**
   - Rescuing `pinnedToken` to bypass fee splits is forbidden (`CannotRescuePinnedToken`) → `test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked`
+  - An attacker calling `rescueWrongToken` or `rescueNative` under invalid terms can never redirect rescued funds away from the full-salt-committed `terms.recipient` (issue #11) → `test_InvalidTerms_RescueAttackerCannotRedirectRecipient`
 - **Failure / Rollback:** Reverts `CannotRescuePinnedToken` or `EmptyBalance` with zero state mutation. → `test_C5_RescueFailuresRevertWithoutMutation`
+- **Failure / Rollback:** `C5.F2`: Under invalid terms, `terms.recipient == address(0)` reverts `ZeroAddress`, `terms.recipient == address(this)` reverts `InvalidPayee`, and any tampered `terms.recipient` derives a distinct empty CREATE2 address and reverts `EmptyBalance` with original balances untouched (issue #11) → `test_InvalidTerms_RescueRecipientZeroOrFactoryStillReverts`, `test_InvalidTerms_RescueAttackerCannotRedirectRecipient`
 
 ---
 
