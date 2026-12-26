@@ -1,0 +1,3 @@
+SweepFactoryBatchGasTest:test_SweepMany_GasMeasuredAndCapped() (gas: 42557592)
+SweepFactoryFeesTest:test_SweepAlwaysPaysPlatformAndOperator() (gas: 622932)
+SweepFactorySweepTest:test_ExactOnceSweep_SecondSweepRevertsEmpty() (gas: 656568)
