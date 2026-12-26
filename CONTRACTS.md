@@ -291,3 +291,13 @@ another repo is stated as non-conforming, never claimed as parity.
   merge, conditional approval only on green exact head → `ci_fresh_clone_forge_test`, `ci_rust_quality_gate`
 - `STD-10` rev-bump procedure contracts to core to node/cloud, one PR
   per side, same rev, independent review before merge → `ci_verify_contract_clauses`
+
+### C14. Verifier gate split: PR gate green-able, Done gate red while OPEN (Sohail, 2026-12-26)
+- **Ensures:** `C14.E1`: the required PR check runs the verifier in PR-gate mode, which reports OPEN clauses without failing on them, so a pull request can go green while clauses remain open; clause weakening (deletion or rename, dropped proof refs, normative text shrink), orphan clauses (unmapped or missing/trivial proof) and regressions (a closed clause or section reopening) still fail the PR gate against the PR base; same-size semantic rewording is not machine-proven and remains independent-review territory, never claimed as verifier proof
+  → `ci_verify_contract_clauses`
+- **Ensures:** `C14.E2`: a separate Done-gate workflow runs the verifier in done-gate mode on pushes to main, on a daily schedule and on manual dispatch, never on pull requests and never as a required merge check; it is red while any OPEN clause remains and green only when no OPEN clause remains, so Done and issue closure stay blocked without blocking merges
+  → `ci_verify_contract_clauses`
+- **Ensures:** `C14.E3`: the verifier self-test fixtures prove the split at the exact head: PR gate passes with an OPEN clause present, Done gate fails with an OPEN clause present, and weakening, regression and orphan fixtures fail; the verifier also fails if the PR workflow stops running PR-gate mode or the Done-gate workflow is deleted, weakened or given a pull-request trigger
+  → `ci_verify_contract_clauses`
+- **Failure/Rollback:** `C14.F1`: weakening either gate, deleting the Done-gate workflow, or removing an OPEN marker without proof at the exact head to make a check pass is a contract failure; restore the gate and the marker, and only an explicit owner-approved removal or weakening marker naming the clause exempts it
+  → `ci_verify_contract_clauses`
