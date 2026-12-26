@@ -29,9 +29,7 @@ import {DepositForwarder} from "./DepositForwarder.sol";
 contract SweepFactory is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    // -------------------------------------------------------------------------
     // Constants & Immutables
-    // -------------------------------------------------------------------------
 
     uint256 public constant BPS_DENOMINATOR = 10_000;
     uint256 public constant USD_MICROS_SCALE = 1_000_000; // $1.00 = 1_000_000
@@ -67,9 +65,7 @@ contract SweepFactory is ReentrancyGuard {
     ///         Only the beneficiary address itself can claim these funds to an alternate address.
     mapping(address => uint256) public pendingEscrow;
 
-    // -------------------------------------------------------------------------
     // Types
-    // -------------------------------------------------------------------------
 
     /// @notice Complete immutable routing and fee commitment hashed into CREATE2 salt.
     struct DepositTerms {
@@ -108,9 +104,7 @@ contract SweepFactory is ReentrancyGuard {
         bool sweepable;
     }
 
-    // -------------------------------------------------------------------------
     // Events
-    // -------------------------------------------------------------------------
 
     event ForwarderDeployed(
         address indexed forwarder,
@@ -192,9 +186,7 @@ contract SweepFactory is ReentrancyGuard {
         uint256 amount
     );
 
-    // -------------------------------------------------------------------------
     // Errors
-    // -------------------------------------------------------------------------
 
     error ZeroAddress();
     error OnlySelf();
@@ -493,20 +485,17 @@ contract SweepFactory is ReentrancyGuard {
         if (amount >= terms.minGrossAmount && q.sweepable) revert DepositSweepable();
         _ensureDeployed(salt, terms);
         DepositForwarder forwarder = DepositForwarder(payable(forwarderAddr));
-        if (q.sweepable) {
-            // Below minGross but fees fit: charge the exact committed split
-            // (minGross waived) so recovery can never evade platform/operator
-            // fees by underpaying. Only true dust (fees >= balance) below
-            // takes the fee-free path, bounding any waiver under the fee.
-            if (q.platformFee > 0) {
-                _settleShare(forwarder, forwarderAddr, platformFeeCollector, q.platformFee, false);
-            }
-            if (q.operatorFee > 0) {
-                _settleShare(forwarder, forwarderAddr, terms.operatorCollector, q.operatorFee, false);
-            }
+        // Fees fit: charge exact committed split (minGross waived) so
+        // underpaying never evades fees; only true dust is fee-free.
+        if (q.sweepable && q.platformFee > 0) {
+            _settleShare(forwarder, forwarderAddr, platformFeeCollector, q.platformFee, false);
         }
-        uint256 remaining = IERC20(pinnedToken).balanceOf(forwarderAddr);
-        amount = _settleShare(forwarder, forwarderAddr, terms.recipient, remaining, true);
+        if (q.sweepable && q.operatorFee > 0) {
+            _settleShare(forwarder, forwarderAddr, terms.operatorCollector, q.operatorFee, false);
+        }
+        amount = _settleShare(
+            forwarder, forwarderAddr, terms.recipient, IERC20(pinnedToken).balanceOf(forwarderAddr), true
+        );
         emit UnderpaidRecovered(forwarderAddr, terms.recipient, amount);
     }
 
