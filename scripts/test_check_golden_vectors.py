@@ -42,6 +42,23 @@ class CheckGoldenVectorsTests(unittest.TestCase):
         errors = cgv.check_golden_vectors(self.data, self.golden_sol, cheating_factory)
         self.assertTrue(any("constant MAX_PLATFORM_FEE_BPS" in e for e in errors), errors)
 
+    def test_duplicate_cap_decoy_does_not_mask_changed_definition(self):
+        import re
+        name = "MAX_PLATFORM_FEE_BPS"
+        expected = self.data["constants"]["max_platform_fee_bps"]
+        cheating_factory = re.sub(
+            rf"(\b{name}\b\s*=\s*)[0-9_]+",
+            rf"\g<1>1",
+            self.factory_sol,
+            count=1,
+        )
+        cheating_factory = (
+            f"contract Fake {{ uint256 constant {name} = {expected}; }}\n"
+            + cheating_factory
+        )
+        errors = cgv.check_golden_vectors(self.data, self.golden_sol, cheating_factory)
+        self.assertTrue(any(f"constant {name}" in e for e in errors), errors)
+
     def test_cheating_bad_audited_rev_fails(self):
         bad_data = copy.deepcopy(self.data)
         bad_data["contracts_rev_audited"] = "not-a-sha"

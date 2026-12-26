@@ -131,16 +131,20 @@ def check_golden_vectors(data: dict, golden_sol: str, factory_sol: str) -> list[
         "MAX_TOKEN_DECIMALS": data["constants"]["max_token_decimals"],
     }
     for name, expected in caps.items():
-        m = re.search(rf"\b{name}\b\s*=\s*([0-9_]+)", clean_factory)
-        if not m or int(m.group(1).replace("_", "")) != expected:
+        matches = list(re.finditer(rf"\b{name}\b\s*=\s*([0-9_]+)", clean_factory))
+        if len(matches) != 1:
+            errors.append(f"constant {name}: expected one definition, found {len(matches)}")
+        elif int(matches[0].group(1).replace("_", "")) != expected:
             errors.append(
-                f"constant {name}: json={expected} solidity={m.group(1) if m else 'missing'}"
+                f"constant {name}: json={expected} solidity={matches[0].group(1)}"
             )
     for code, name in data["sweep_item_status_codes"].items():
-        m = re.search(rf"\b{name}\b\s*=\s*(\d+)", clean_factory)
-        if not m or int(m.group(1)) != int(code):
+        matches = list(re.finditer(rf"\b{name}\b\s*=\s*(\d+)", clean_factory))
+        if len(matches) != 1:
+            errors.append(f"status {name}: expected one definition, found {len(matches)}")
+        elif int(matches[0].group(1)) != int(code):
             errors.append(
-                f"status {name}: json={code} solidity={m.group(1) if m else 'missing'}"
+                f"status {name}: json={code} solidity={matches[0].group(1)}"
             )
 
     return errors
