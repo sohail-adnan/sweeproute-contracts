@@ -262,3 +262,32 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
 - Gates are machine-enforced in CI (formatting, Clippy, cargo deny/audit,
   quality ratchet, contract checker). A red gate blocks Done; claimed fixed
   is not fixed.
+
+## Cross-Repo Standard STD-1..STD-10 (Sohail, 2026-12-26) — binding
+
+Full text: `docs/STANDARD.md`, adopted verbatim in contracts, core,
+node, and cloud. This repo is the source of truth for constants and
+golden values (STD-2); core mirrors them once; node/cloud consume the
+same pinned core revision and never re-declare them. Non-adoption by
+another repo is stated as non-conforming, never claimed as parity.
+
+- `STD-1` same pinned core revision in node and cloud, adapters hold no
+  money/security rules → `ci_golden_vector_cross_check`
+- `STD-2` single constants/golden source contracts to core to consumers,
+  stale hash pin forbidden → `ci_golden_vector_cross_check`, `test_GoldenVector_CrossRepoParity`
+- `STD-3` golden salt, deposit, and 388-byte calldata exact and
+  machine-checked → `ci_golden_vector_cross_check`, `test_GoldenVector_HardcodedRustParity`
+- `STD-4` ceiling fee rounding, never-seize, one state vocabulary,
+  Solidity wins → `testFuzz_QuoteSplit_InvariantAndNeverSeizes`, `test_SmallPaymentsNeverSeized`
+- `STD-5` native-library parity matrix, WASM checks in core/cloud,
+  node container waiver stated → `ci_rust_quality_gate`
+- `STD-6` one vocabulary merchant/invoice/operator, legacy words mapped,
+  stored wire strings unchanged → `ci_verify_contract_clauses`
+- `STD-7` duplication gate ratchets to zero, baselines never raised
+  silently → `ci_rust_quality_gate`
+- `STD-8` STD text byte-identical in all four repos, clause IDs cited
+  with their repo, verifier parses STD clauses → `ci_verify_contract_clauses`
+- `STD-9` aligned quality gates, pinned toolchains, red gate blocks
+  merge, conditional approval only on green exact head → `ci_fresh_clone_forge_test`, `ci_rust_quality_gate`
+- `STD-10` rev-bump procedure contracts to core to node/cloud, one PR
+  per side, same rev, independent review before merge → `ci_verify_contract_clauses`
