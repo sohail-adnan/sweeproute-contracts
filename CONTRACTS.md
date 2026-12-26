@@ -67,6 +67,7 @@
   - `C4.E2`: A reverting/invalid item inside `sweepMany()` yields `STATUS_FAILED` without reverting valid sibling items → `test_SweepMany_FaultIsolationOnInvalidItem`
 - **Invariants:**
   - `C4.I1`: Non-reentrant (`ReentrancyGuard`) on `sweep`, `sweepMany`, `rescueWrongToken`, `rescueNative` → `test_ExactOnceSweep_SecondSweepRevertsEmpty`
+  - `C4.I2`: `sweepMany()` gas scales linearly within per-item gas bound for batches up to `MAX_BATCH_SIZE (50)` (local EVM measurement; not a live-chain guarantee) and reverts `BatchTooLarge` above `50` → `test_SweepMany_GasMeasuredAndCapped`
 - **Forbidden Outcomes:**
   - A confirmed deposit can never be double-charged fees in the same or subsequent sweep → `test_ExactOnceSweep_SecondSweepRevertsEmpty`, `test_SweepMany_BatchCapAndFaultIsolationAndDuplicates`
 - **Failure / Rollback:** Empty/oversized batch reverts atomically; individual item failure rolls back only that item via `try this._executeSweepIsolated`. → `test_C4_BatchBoundsAndItemRollbackIsolation`
