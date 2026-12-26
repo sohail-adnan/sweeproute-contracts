@@ -14,7 +14,7 @@ Immutable, zero-admin, zero-oracle, non-custodial CREATE2 sweep contracts for v1
 - **Vendored reproducible build:** OpenZeppelin `v5.3.0` and `forge-std` vendored under `lib/` — fresh clones run `forge test` with zero extra steps.
 
 ## Verified `INIT_CODE_HASH`
-`0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2` (`solc 0.8.24`, `evm_version = "paris"`, optimizer `200` runs; golden deposit address `0xd236E1DC5e7Af453357ba92711b7f58C319b909E`). This is the single final hash after the DepositForwarder extraction (#27) and the blacklisted-payee escrow integration (#25): escrow changes live in `src/SweepFactory.sol` and do not change `DepositForwarder` creation code, so the hash did not move again. Rust repos (`sweeproute-cloud`, `sweeproute-node`) still need matching re-pin PRs before claiming cross-repo parity.
+`0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2` (`solc 0.8.24`, `evm_version = "paris"`, optimizer `200` runs; golden deposit address `0xd236E1DC5e7Af453357ba92711b7f58C319b909E`). This is the single final hash after the DepositForwarder extraction (#27) and the blacklisted-payee escrow integration (#25): escrow changes live in `src/SweepFactory.sol` and do not change `DepositForwarder` creation code, so the hash did not move again. Rust repos (`sweeproute-cloud`, `sweeproute-node`) consume this exact pin from `sweeproute-core` and assert the same salt/deposit/calldata golden vector on `main` (CONTRACTS.md C11); any hash move needs paired consumer re-pins before parity is claimed again.
 
 ## Test & Deploy (Pre-Broadcast Ceremony)
 ```bash

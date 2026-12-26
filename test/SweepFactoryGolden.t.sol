@@ -8,10 +8,9 @@ import {MockToken, ReentrantMockToken, SweepFactoryTestBase} from "./SweepFactor
 
 contract SweepFactoryGoldenTest is SweepFactoryTestBase {
     function test_GoldenVector_HardcodedRustParity() public {
-        // Hardcoded contracts-repo golden vector. Rust re-derivation is
-        // UNPROVEN for the current INIT_CODE_HASH until sweeproute-cloud and
-        // sweeproute-node re-pin it (CONTRACTS.md C2.I1/C11); do not read
-        // this test as cross-repo parity proof.
+        // Hardcoded contracts-repo golden vector. Rust re-derivation of
+        // these exact values is asserted on sweeproute-cloud and
+        // sweeproute-node main via sweeproute-core (CONTRACTS.md C2.I1/C11).
         vm.chainId(8453);
         MockToken tok = new MockToken("USDC", 6, false);
         SweepFactory f = new SweepFactory(PLATFORM_COLLECTOR, address(tok), 6);
@@ -50,8 +49,8 @@ contract SweepFactoryGoldenTest is SweepFactoryTestBase {
     }
     function test_GoldenVector_CrossRepoParity() public {
         // Standalone contracts-repo golden-vector check (no delegation to
-        // another test). Cross-repo parity with sweeproute-cloud/node is
-        // UNPROVEN until they re-pin the current INIT_CODE_HASH (C2.I1/C11).
+        // another test). Cross-repo parity at this INIT_CODE_HASH is
+        // asserted by cloud/node golden tests on main (C2.I1/C11).
         vm.chainId(8453);
         MockToken tok = new MockToken("USDC", 6, false);
         SweepFactory f = new SweepFactory(PLATFORM_COLLECTOR, address(tok), 6);
