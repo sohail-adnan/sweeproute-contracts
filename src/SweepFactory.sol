@@ -29,9 +29,7 @@ import {DepositForwarder} from "./DepositForwarder.sol";
 contract SweepFactory is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    // -------------------------------------------------------------------------
     // Constants & Immutables
-    // -------------------------------------------------------------------------
 
     uint256 public constant BPS_DENOMINATOR = 10_000;
     uint256 public constant USD_MICROS_SCALE = 1_000_000; // $1.00 = 1_000_000
@@ -67,9 +65,7 @@ contract SweepFactory is ReentrancyGuard {
     ///         Only the beneficiary address itself can claim these funds to an alternate address.
     mapping(address => uint256) public pendingEscrow;
 
-    // -------------------------------------------------------------------------
     // Types
-    // -------------------------------------------------------------------------
 
     /// @notice Complete immutable routing and fee commitment hashed into CREATE2 salt.
     struct DepositTerms {
@@ -108,9 +104,7 @@ contract SweepFactory is ReentrancyGuard {
         bool sweepable;
     }
 
-    // -------------------------------------------------------------------------
     // Events
-    // -------------------------------------------------------------------------
 
     event ForwarderDeployed(
         address indexed forwarder,
@@ -168,6 +162,12 @@ contract SweepFactory is ReentrancyGuard {
         uint256 amount
     );
 
+    event UnderpaidRecovered(
+        address indexed forwarder,
+        address indexed recipient,
+        uint256 amount
+    );
+
     event FeeTransferDeferred(
         address indexed forwarder,
         address indexed beneficiary,
@@ -186,9 +186,7 @@ contract SweepFactory is ReentrancyGuard {
         uint256 amount
     );
 
-    // -------------------------------------------------------------------------
     // Errors
-    // -------------------------------------------------------------------------
 
     error ZeroAddress();
     error OnlySelf();
@@ -213,6 +211,8 @@ contract SweepFactory is ReentrancyGuard {
     error NoPendingEscrow();
     error EscrowPullFailed();
     error InvalidPayee();
+    error OnlyRecipient();
+    error DepositSweepable();
 
     // -------------------------------------------------------------------------
     // Constructor (Zero Admin Keys)
@@ -223,19 +223,11 @@ contract SweepFactory is ReentrancyGuard {
         address pinnedToken_,
         uint8 pinnedDecimals_
     ) {
-        if (platformFeeCollector_ == address(0) || pinnedToken_ == address(0)) {
-            revert ZeroAddress();
-        }
-        if (platformFeeCollector_ == address(this)) {
-            revert InvalidPayee();
-        }
-        if (pinnedDecimals_ > MAX_TOKEN_DECIMALS) {
-            revert InvalidDecimals(pinnedDecimals_, MAX_TOKEN_DECIMALS);
-        }
+        if (platformFeeCollector_ == address(0) || pinnedToken_ == address(0)) revert ZeroAddress();
+        if (platformFeeCollector_ == address(this)) revert InvalidPayee();
+        if (pinnedDecimals_ > MAX_TOKEN_DECIMALS) revert InvalidDecimals(pinnedDecimals_, MAX_TOKEN_DECIMALS);
         uint8 actualDecimals = IERC20Metadata(pinnedToken_).decimals();
-        if (actualDecimals != pinnedDecimals_) {
-            revert InvalidDecimals(actualDecimals, pinnedDecimals_);
-        }
+        if (actualDecimals != pinnedDecimals_) revert InvalidDecimals(actualDecimals, pinnedDecimals_);
 
         platformFeeCollector = platformFeeCollector_;
         pinnedToken = pinnedToken_;
@@ -251,9 +243,7 @@ contract SweepFactory is ReentrancyGuard {
         _requireValidRecipient(terms.recipient);
         if (terms.operatorCollector == address(this)) revert InvalidPayee();
         if (terms.token != pinnedToken) revert InvalidToken(terms.token, pinnedToken);
-        if (terms.expectedDecimals != pinnedDecimals) {
-            revert InvalidDecimals(terms.expectedDecimals, pinnedDecimals);
-        }
+        if (terms.expectedDecimals != pinnedDecimals) revert InvalidDecimals(terms.expectedDecimals, pinnedDecimals);
         if (terms.flatFeeUsdMicros > MAX_PLATFORM_FLAT_USD_MICROS) {
             revert FlatFeeExceedsCap(terms.flatFeeUsdMicros, MAX_PLATFORM_FLAT_USD_MICROS);
         }
@@ -266,15 +256,9 @@ contract SweepFactory is ReentrancyGuard {
         if (terms.operatorCollector == address(0) && terms.operatorFeeBps != 0) {
             revert OperatorFeeWithoutCollector();
         }
-        if (terms.operatorCollector != address(0) && terms.operatorFeeBps == 0) {
-            revert ZeroOperatorFee();
-        }
-        if (terms.flatFeeUsdMicros == 0 && terms.platformFeeBps == 0) {
-            revert ZeroFeeTerms();
-        }
-        if (terms.minGrossAmount == 0) {
-            revert MinGrossRequired();
-        }
+        if (terms.operatorCollector != address(0) && terms.operatorFeeBps == 0) revert ZeroOperatorFee();
+        if (terms.flatFeeUsdMicros == 0 && terms.platformFeeBps == 0) revert ZeroFeeTerms();
+        if (terms.minGrossAmount == 0) revert MinGrossRequired();
     }
 
     /// @notice Computes the domain-separated CREATE2 salt committing every routing & fee term.
@@ -380,18 +364,12 @@ contract SweepFactory is ReentrancyGuard {
 
     function sweep(SweepItem calldata item) external nonReentrant returns (SweepResult memory res) {
         res = _sweepInternal(item, false);
-        if (res.status == STATUS_EMPTY) {
-            revert EmptyBalance(res.forwarder);
-        }
-        if (res.status == STATUS_BELOW_MIN_GROSS) {
-            revert BelowMinGross(res.grossAmount, item.terms.minGrossAmount);
-        }
+        if (res.status == STATUS_EMPTY) revert EmptyBalance(res.forwarder);
+        if (res.status == STATUS_BELOW_MIN_GROSS) revert BelowMinGross(res.grossAmount, item.terms.minGrossAmount);
         if (res.status == STATUS_INSUFFICIENT_FOR_FEES) {
             revert InsufficientForFees(res.grossAmount, res.platformFee + res.operatorFee);
         }
-        if (res.status == STATUS_BELOW_MIN_NET) {
-            revert BelowMinNet(res.netAmount, item.minNetAmount);
-        }
+        if (res.status == STATUS_BELOW_MIN_NET) revert BelowMinNet(res.netAmount, item.minNetAmount);
     }
 
     function sweepMany(
@@ -492,6 +470,33 @@ contract SweepFactory is ReentrancyGuard {
         _ensureDeployed(salt, terms);
         DepositForwarder(payable(forwarderAddr)).flushNative(terms.recipient, amount);
         emit NativeRescued(forwarderAddr, terms.recipient, amount);
+    }
+
+    function recoverUnderpaid(DepositTerms calldata terms) external nonReentrant returns (uint256 amount) {
+        validateTerms(terms);
+        bytes32 salt = deriveSalt(terms);
+        address forwarderAddr = Create2.computeAddress(salt, INIT_CODE_HASH, address(this));
+        amount = IERC20(pinnedToken).balanceOf(forwarderAddr);
+        if (amount == 0) revert EmptyBalance(forwarderAddr);
+        if (msg.sender != terms.recipient) revert OnlyRecipient();
+        Quote memory q = quoteSplit(
+            amount, terms.flatFeeUsdMicros, terms.platformFeeBps, terms.operatorCollector, terms.operatorFeeBps
+        );
+        if (amount >= terms.minGrossAmount && q.sweepable) revert DepositSweepable();
+        _ensureDeployed(salt, terms);
+        DepositForwarder forwarder = DepositForwarder(payable(forwarderAddr));
+        // Fees fit: charge exact committed split (minGross waived) so
+        // underpaying never evades fees; only true dust is fee-free.
+        if (q.sweepable && q.platformFee > 0) {
+            _settleShare(forwarder, forwarderAddr, platformFeeCollector, q.platformFee, false);
+        }
+        if (q.sweepable && q.operatorFee > 0) {
+            _settleShare(forwarder, forwarderAddr, terms.operatorCollector, q.operatorFee, false);
+        }
+        amount = _settleShare(
+            forwarder, forwarderAddr, terms.recipient, IERC20(pinnedToken).balanceOf(forwarderAddr), true
+        );
+        emit UnderpaidRecovered(forwarderAddr, terms.recipient, amount);
     }
 
     // -------------------------------------------------------------------------

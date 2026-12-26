@@ -382,6 +382,21 @@ another repo is stated as non-conforming, never claimed as parity.
 - **Failure/Rollback:** `C14.F1`: weakening either gate, deleting the Done-gate workflow, or removing an OPEN marker without proof at the exact head to make a check pass is a contract failure; restore the gate and the marker, and only an explicit owner-approved removal or weakening marker naming the clause exempts it
   → `ci_verify_contract_clauses`
 
+### C15. Underpaid & dust deposit recovery (issue #5)
+- **Path:** `recoverUnderpaid` (`src/SweepFactory.sol`)
+- **Requires:**
+  - `C15.R1`: Only the salt-committed `terms.recipient` may call `recoverUnderpaid(terms)` (unauthorized caller reverts `OnlyRecipient`), and `terms` must satisfy `validateTerms` → `test_UnderpaidRecoveryOnlyRecipientAndNoRedirect`
+  - `C15.R2`: Recovery is permitted only when the forwarder holds a non-zero `pinnedToken` balance that cannot be swept normally (`balance < terms.minGrossAmount` or `!quoteSplit(...).sweepable`); zero balance reverts `EmptyBalance`, and a sweepable deposit (`balance >= terms.minGrossAmount && q.sweepable`) reverts `DepositSweepable` → `test_UnderpaidRecoveryZeroBalanceReverts`, `test_UnderpaidRecoveryBlockedWhenSweepable`
+- **Ensures:**
+  - `C15.E1`: A deposit below `minGrossAmount` (underpaid) cannot be swept normally (`BelowMinGross`), and recipient-only `recoverUnderpaid(terms)` settles it with `minGrossAmount` waived but the exact committed platform/operator split charged (fee evasion by underpaying is forbidden), net to `terms.recipient`, leaving zero balance in the forwarder → `test_UnderpaidBelowMinGrossRecoveredWithFees`
+  - `C15.E2`: A dust deposit whose total fees meet or exceed the balance (`!q.sweepable`) cannot be swept normally (`InsufficientForFees`), and `recoverUnderpaid(terms)` recovers every smallest unit (100%, fees waived only because fees would seize the whole balance; waiver is bounded below the total fee) straight to `terms.recipient` → `test_DustDepositRecoveredInFull`
+  - `C15.E3`: If an underpaid deposit is topped up to at least `minGrossAmount` (and sweepable) before recovery, normal `sweep()` succeeds and charges the flat fee once → `test_UnderpaidTopUpThenNormalSweepPaysFlatFeeOnce`
+  - `C15.E4`: Repeated `recoverUnderpaid(terms)` after a full recovery cannot double-pay and reverts cleanly with `EmptyBalance` → `test_RepeatedUnderpaidRecoveryRevertsEmpty`
+- **Invariants:**
+  - `C15.I1`: Recovery always routes to the salt-committed `terms.recipient` via `_settleShare` (falling back to `pendingEscrow[terms.recipient]` if issuer-blacklisted); hijacked terms derive a different empty forwarder and cannot redirect funds → `test_UnderpaidRecoveryOnlyRecipientAndNoRedirect`
+- **Forbidden Outcomes:**
+  - No underpaid or dust `pinnedToken` deposit is locked forever in a `DepositForwarder`, and no attacker can redirect recovered funds or trigger fee-free recovery on a normally sweepable deposit → `test_UnderpaidBelowMinGrossRecoveredWithFees`, `test_DustDepositRecoveredInFull`, `test_UnderpaidRecoveryBlockedWhenSweepable`, `test_UnderpaidRecoveryOnlyRecipientAndNoRedirect`
+- **Failure / Rollback:** `C15.F1`: Calling `recoverUnderpaid` with wrong caller, zero balance, sweepable balance, or tampered terms reverts with zero state mutation and leaves forwarder funds intact → `test_UnderpaidRecoveryOnlyRecipientAndNoRedirect`, `test_UnderpaidRecoveryZeroBalanceReverts`, `test_UnderpaidRecoveryBlockedWhenSweepable`
 ### C16. Vendored dependency pinning & licence inventory (Issue #17)
 - **Ensures:** `C16.E1`: all Solidity dependencies in `lib/`, `remappings.txt`, and `foundry.toml` (including `solc_version` and any `[dependencies]`) are pinned (vendored in git or exact commit/version, never floating `*`, `^`, `~`, `latest`, `main`, or `master`)
   → `ci_dependency_pin_and_licence_audit`
