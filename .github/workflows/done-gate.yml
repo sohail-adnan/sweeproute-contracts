@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
 
 jobs:
   done-gate:
@@ -28,3 +29,18 @@ jobs:
           BASE="${{ github.event.before }}"
           python3 scripts/verify_contracts.py --self-test
           python3 scripts/verify_contracts.py --gate done --base-ref "${BASE:-HEAD~1}"
+
+      - name: done_gate_open_p0_count
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,labels > /tmp/open-issues.json
+          python3 - <<'PYEOF'
+          import json, sys
+          issues = json.load(open("/tmp/open-issues.json"))
+          p0 = [i["number"] for i in issues if any(l["name"] == "P0" for l in i["labels"])]
+          print(f"open issues: {len(issues)}; open P0 issues: {len(p0)} {p0}")
+          if p0:
+              print("Done and mainnet are blocked while a P0 issue remains open.")
+              sys.exit(1)
+          PYEOF

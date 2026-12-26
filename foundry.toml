@@ -10,7 +10,7 @@ evm_version = "paris" # Compatible with Base and BNB Smart Chain (BSC)
 fs_permissions = [{ access = "read", path = "./deploy" }]
 
 [fuzz]
-runs = 256
+runs = 2048
 
 [rpc_endpoints]
 base = "${BASE_RPC_URL}"
