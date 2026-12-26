@@ -31,7 +31,6 @@ contract SweepFactoryGoldenTest is SweepFactoryTestBase {
         SweepFactory.SweepItem[] memory items = new SweepFactory.SweepItem[](1);
         items[0] = SweepFactory.SweepItem(t, 0);
         bytes memory calldataBytes = abi.encodeWithSelector(SweepFactory.sweepMany.selector, items);
-
         console2.log("NEW_FACTORY:", address(f));
         console2.log("NEW_TOKEN:", address(tok));
         console2.log("NEW_INIT_CODE_HASH:");
@@ -41,7 +40,6 @@ contract SweepFactoryGoldenTest is SweepFactoryTestBase {
         console2.log("NEW_DEPOSIT:", pred);
         console2.log("NEW_CALLDATA:");
         console2.logBytes(calldataBytes);
-
         assertEq(f.INIT_CODE_HASH(), bytes32(0x546f5b5cfb1555857b797e65f501e94e08a7437872a57de88f7156b3673493f2));
         assertEq(salt, bytes32(0x545cb0d85983f3ccbbac5736bf40fd8b61c46400a8399acedcb56044105cdfa5));
         assertEq(pred, 0xd236E1DC5e7Af453357ba92711b7f58C319b909E);
@@ -50,7 +48,6 @@ contract SweepFactoryGoldenTest is SweepFactoryTestBase {
             hex"de7b466200000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000a00100000000000000000000000000000000000000000000000000000000000009e2f6abcee61f40318133e4923c1b9779e013fcc05f3b827ed187b2989b744ec146000000000000000000000000a0cb889707d426a7a386870a03bc70d1b0697598000000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000000000006400000000000000000000000000000000000000000000000000000000000000c80000000000000000000000000000000000000000000000000000000002faf0800000000000000000000000000000000000000000000000000000000000000000"
         );
     }
-
     function test_GoldenVector_CrossRepoParity() public {
         // Standalone contracts-repo golden-vector check (no delegation to
         // another test). Cross-repo parity with sweeproute-cloud/node is
@@ -96,7 +93,6 @@ contract SweepFactoryGoldenTest is SweepFactoryTestBase {
             "sweepMany calldata must match contracts-repo golden vector"
         );
     }
-
     function test_DeployCeremonyRejectsMisconfigAndVerifiesPostDeploy() public {
         DeploySweepFactory script = new DeploySweepFactory();
         address[] memory allow = new address[](1);
@@ -116,6 +112,10 @@ contract SweepFactoryGoldenTest is SweepFactoryTestBase {
 
         vm.expectRevert(abi.encodeWithSelector(DeploySweepFactory.PostDeployAssertionFailed.selector, "platformFeeCollector"));
         script.verifyPostDeploy(baseFactory, MERCHANT_B, address(baseUsdc), 6);
+        vm.expectRevert(abi.encodeWithSelector(DeploySweepFactory.PostDeployAssertionFailed.selector, "pinnedToken"));
+        script.verifyPostDeploy(baseFactory, PLATFORM_COLLECTOR, address(wrongToken), 6);
+        vm.expectRevert(abi.encodeWithSelector(DeploySweepFactory.PostDeployAssertionFailed.selector, "pinnedDecimals"));
+        script.verifyPostDeploy(baseFactory, PLATFORM_COLLECTOR, address(baseUsdc), 18);
     }
 
 }

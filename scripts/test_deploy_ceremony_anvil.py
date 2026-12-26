@@ -9,6 +9,8 @@ Runs the actual `forge script script/Deploy.s.sol:DeploySweepFactory` against lo
 - Wrong EXPECTED_INIT_CODE_HASH fails pre-broadcast with InitCodeHashMismatch.
 - Unconfirmed testnet PINNED_TOKEN override fails pre-broadcast with TestnetTokenOverrideUnconfirmed.
 - Wrong EXPECTED_FACTORY_ADDRESS fails pre-broadcast with PredictedFactoryMismatch.
+- Omitted EXPECTED_INIT_CODE_HASH / EXPECTED_FACTORY_ADDRESS fail pre-broadcast.
+- Mainnet 8453 and 56 refuse REQUIRE_COLLECTOR_CODE=false.
 - Happy-path broadcast succeeds and on-chain immutables match predicted address/collector/token/decimals/hash.
 """
 import json
@@ -85,7 +87,11 @@ def require(cond: bool, msg: str) -> None:
 def run_cmd(cmd, env=None, timeout: int = 120):
     merged = os.environ.copy()
     if env:
-        merged.update(env)
+        for k, v in env.items():
+            if v is None:  # explicit omission probe (C9.R1: cannot be omitted)
+                merged.pop(k, None)
+            else:
+                merged[k] = v
     return subprocess.run(cmd, env=merged, text=True, capture_output=True, timeout=timeout)
 
 
@@ -236,6 +242,19 @@ def main():
                 "MissingRequiredCeremonyParam",
             )
 
+            assert_script_fails(
+                "omitted_expected_init_code_hash_rejected",
+                ok_url,
+                {**base_env, "EXPECTED_INIT_CODE_HASH": None},
+                "EXPECTED_INIT_CODE_HASH",
+            )
+            assert_script_fails(
+                "omitted_expected_factory_address_rejected",
+                ok_url,
+                {**base_env, "EXPECTED_FACTORY_ADDRESS": None},
+                "EXPECTED_FACTORY_ADDRESS",
+            )
+
             # 3. Happy-path full broadcast on Anvil!
             ok_res = run_deploy_script(ok_url, base_env, broadcast=True)
             combined = ok_res.stdout + ok_res.stderr
@@ -257,6 +276,23 @@ def main():
             assert_script_fails(
                 "mainnet_refuses_disable_collector_code",
                 main_url,
+                {
+                    "FEE_COLLECTOR": EOA_ADDR,
+                    "CONFIRM_FEE_COLLECTOR": EOA_ADDR,
+                    "ALLOWLIST_PATH": allow_path,
+                    "REQUIRE_COLLECTOR_CODE": "false",
+                    "EXPECTED_INIT_CODE_HASH": EXPECTED_INIT_HASH,
+                    "EXPECTED_FACTORY_ADDRESS": predicted,
+                    "DEPLOY_SALT": DEPLOY_SALT,
+                },
+                "CollectorCodeCheckMandatoryOnMainnet",
+            )
+            anvil_bad.terminate(); anvil_bad.wait(timeout=5); anvil_bad = None
+            # BSC mainnet (56) MUST also refuse REQUIRE_COLLECTOR_CODE=false.
+            anvil_bad, bsc_url = start_anvil(56)
+            assert_script_fails(
+                "bsc_mainnet_refuses_disable_collector_code",
+                bsc_url,
                 {
                     "FEE_COLLECTOR": EOA_ADDR,
                     "CONFIRM_FEE_COLLECTOR": EOA_ADDR,

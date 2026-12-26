@@ -29,6 +29,10 @@ contract SweepFactorySweepTest is SweepFactoryTestBase {
         vm.expectRevert(SweepFactory.NoPendingEscrow.selector);
         baseFactory.claimEscrow(MERCHANT_B);
 
+        // claimEscrow to zero / blacklisted target reverts, escrow intact (C8.E1)
+        vm.prank(PLATFORM_COLLECTOR); vm.expectRevert(SweepFactory.ZeroAddress.selector); baseFactory.claimEscrow(address(0));
+        vm.prank(PLATFORM_COLLECTOR); vm.expectRevert(bytes("RECIPIENT_BLACKLISTED")); baseFactory.claimEscrow(OPERATOR_COLLECTOR);
+        assertEq(baseFactory.pendingEscrow(PLATFORM_COLLECTOR), 1_500_000);
         // Blacklisted platform collector claims escrow to clean ALT_COLLECTOR
         vm.prank(PLATFORM_COLLECTOR);
         baseFactory.claimEscrow(ALT_COLLECTOR);
@@ -39,7 +43,6 @@ contract SweepFactorySweepTest is SweepFactoryTestBase {
         baseFactory.claimEscrow(ALT_COLLECTOR);
         assertEq(baseUsdc.balanceOf(ALT_COLLECTOR), 2_500_000);
     }
-
     function test_PausedTokenSweepLeavesFundsRecoverable() public {
         SweepFactory.DepositTerms memory terms = _baseTerms(
             MERCHANT_A, address(0), keccak256("paused-1"), 1_000_000, 100, 0, 50_000_000
@@ -59,7 +62,6 @@ contract SweepFactorySweepTest is SweepFactoryTestBase {
         assertEq(r2.status, baseFactory.STATUS_SWEPT());
         assertEq(baseUsdc.balanceOf(MERCHANT_A), 48_500_000);
     }
-
     function test_WrongTokenAndNativeRescueOnlyToMerchant_PinnedBlocked() public {
         SweepFactory.DepositTerms memory terms = _baseTerms(MERCHANT_A, OPERATOR_COLLECTOR, keccak256("rescue-1"), 1_000_000, 100, 200, 50_000_000);
         address dep = baseFactory.computeAddress(terms);
@@ -78,7 +80,6 @@ contract SweepFactorySweepTest is SweepFactoryTestBase {
         assertEq(MERCHANT_A.balance, 0.25 ether);
         assertEq(baseUsdc.balanceOf(dep), 50_000_000);
     }
-
     function test_FeeOnTransferAndMutableDecimalsSafety() public {
         MockToken fotToken = new MockToken("TaxToken", 6, false);
         SweepFactory fotFactory = new SweepFactory(PLATFORM_COLLECTOR, address(fotToken), 6);
@@ -107,7 +108,6 @@ contract SweepFactorySweepTest is SweepFactoryTestBase {
         vm.expectRevert(abi.encodeWithSelector(SweepFactory.TokenDecimalsChanged.selector, 18, 6));
         fotFactory.sweep(SweepFactory.SweepItem(terms, 0));
     }
-
     function test_SweepMany_BatchCapAndFaultIsolationAndDuplicates() public {
         SweepFactory.SweepItem[] memory tooMany = new SweepFactory.SweepItem[](51);
         vm.expectRevert(abi.encodeWithSelector(SweepFactory.BatchTooLarge.selector, 51, 50));
@@ -134,7 +134,6 @@ contract SweepFactorySweepTest is SweepFactoryTestBase {
         assertEq(results[3].status, baseFactory.STATUS_EMPTY());
         assertEq(baseUsdc.balanceOf(baseFactory.computeAddress(dustT)), 500_000);
     }
-
     function test_ReentrancyAttackFails() public {
         ReentrantMockToken evil = new ReentrantMockToken();
         SweepFactory evilFactory = new SweepFactory(PLATFORM_COLLECTOR, address(evil), 6);
@@ -335,7 +334,8 @@ contract SweepFactorySweepTest is SweepFactoryTestBase {
         baseUsdc.mint(dep, 50_000_000);
 
         baseUsdc.setBlacklisted(MERCHANT_A, true);
-
+        vm.expectEmit(true, true, false, true, address(baseFactory));
+        emit SweepFactory.RecipientTransferDeferred(dep, MERCHANT_A, 47_500_000);
         SweepFactory.SweepResult memory res = baseFactory.sweep(SweepFactory.SweepItem(terms, 0));
         assertEq(res.status, baseFactory.STATUS_SWEPT());
         assertEq(baseUsdc.balanceOf(PLATFORM_COLLECTOR), 1_500_000);
