@@ -121,7 +121,7 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
 4. **Contract before code.** For each clause: write/keep the clause first,
    then the failing test, then the fix. Do not edit the clause to fit the fix.
 
-### C7. Fee floor — platform and operator cannot be zeroed by terms `[OPEN]`
+### C7. Fee floor — platform and operator cannot be zeroed by terms
 - **Requires:** `C7.R1`: terms with `flatFeeUsdMicros = 0 AND platformFeeBps = 0`
   are rejected on-chain, OR owner records explicit integrator-only enforcement
   here with the integrator check named → `test_ZeroFeeTermsRejected`
@@ -151,7 +151,7 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   normally paying platform and operator > 0 once topped up
   → `test_FeeRoundingNeverZeroesPlatformOrOperator`
 
-### C8. Blacklist / paused-token escape `[OPEN]`
+### C8. Blacklist / paused-token escape
 - **Ensures:** `C8.E1`: if platform collector, operator collector, or merchant
   recipient transfer is blocked by the token issuer (Sohail-approved Option A:
   skip-with-escrow), the sweep succeeds, unblocked payees are paid immediately,
@@ -171,7 +171,7 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   remain recoverable in the forwarder until unblacklisted (never seized).
   → `test_PausedTokenSweepLeavesFundsRecoverable`, `test_BlacklistedFactoryRevertsEscrowPullAndLeavesFundsInForwarder`, `test_BlacklistedFactoryCleanMerchantSucceeds`
 
-### C9. Deploy ceremony for immutable collector `[OPEN]`
+### C9. Deploy ceremony for immutable collector
 - **Requires:** `C9.R1`: deploy script runs mandatory pre-broadcast checks against
   an allowlist (file or env), requires `FEE_COLLECTOR == CONFIRM_FEE_COLLECTOR`,
   **requires** non-zero `EXPECTED_FACTORY_ADDRESS` and `EXPECTED_INIT_CODE_HASH`
@@ -191,12 +191,18 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   and the deploy must be redone correctly → `ci_deploy_ceremony_probe`
 - Stale `OWNER` / `FEE_POLICY_SIGNER` entries must be removed from `.env.example`.
 
-### C10. Partial payments and repeat payments `[OPEN]`
+### C10. Partial payments and repeat payments
 - **Ensures:** `C10.E1`: `minGrossAmount = 0` cannot cause repeated flat fees
   on instalments (enforced minimum or expected-amount commitment)
   → `test_PartialPaymentsPayFlatFeeOnce`
 - **Ensures:** `C10.E2`: a second payment to a swept address has documented,
-  tested fee behaviour → `test_SecondPaymentFeeBehaviour`
+  tested fee behaviour → `test_SecondPaymentFeeBehaviour`.
+  Documented behaviour: reusing the same terms after a sweep is a new sweep,
+  not a free top-up — it waits below `minGrossAmount`, and once topped up to
+  at least `minGrossAmount` it pays the full committed flat + bps platform
+  fee and operator fee again. Integrators must use a fresh `orderId` (hence
+  a fresh deposit address) for a new order and must not reuse terms expecting
+  the flat fee to be waived.
 - **Forbidden:** flat fee charged twice for one order
   → `test_PartialPaymentsPayFlatFeeOnce`
 
@@ -209,6 +215,20 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   re-derived in CI → `test_GoldenVector_HardcodedRustParity`
 - **Forbidden:** parity claimed from recomputing the same formula in Solidity
   → `test_GoldenVector_HardcodedRustParity`
+- **Still open (exact blocker, re-audited 2026-12-26):** `C11.I1` is proven
+  by the actual reentrancy attack test, but `C11.E1` is not: the hardcoded
+  salt/address/calldata in `test_GoldenVector_HardcodedRustParity` are
+  contracts-repo-derived (its own comments say Rust re-derivation is
+  UNPROVEN) and CI re-derives only via `cast create2`, with no Rust
+  implementation in this repo. Cross-repo parity stays unproven until
+  sweeproute-cloud and sweeproute-node re-pin
+  `INIT_CODE_HASH 0x546f5b5c…493f2` on their `main` branches and their
+  golden-vector tests pass there (at re-audit neither `main` contained the
+  hash; cloud PR #60 carries the correct hash but was open and CI-red, and
+  node PR #124 was open, conflicting, CI-red and still pinned the stale
+  `0x767bdd18…d36e8`, so it needs a fresh re-pin, not just a merge). This
+  clause closes only
+  with that merged Rust evidence, not by rewording.
 
 ### C12. Quality gate & Solidity/Rust ratchet (honest scope, supersedes PR #21 draft)
 - **Ensures:** `C12.E1`: CI executes `quality_gate.py --self-test` and `quality_gate.py --base-ref origin/main` on every PR, enforcing frozen Solidity file-line caps today (Python counter is sole enforcement while zero `.rs` files exist); when any `Cargo.toml` exists anywhere in the repo (recursive search), CI fails closed unless `rustfmt`, `clippy --all-targets --locked -- -D warnings -D clippy::pedantic -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented`, pinned `cargo-deny` (licenses/advisories/bans/sources), pinned `cargo-audit --deny warnings`, and `cargo test --locked` pass → `ci_rust_quality_gate`
