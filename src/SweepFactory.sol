@@ -29,9 +29,7 @@ import {DepositForwarder} from "./DepositForwarder.sol";
 contract SweepFactory is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    // -------------------------------------------------------------------------
     // Constants & Immutables
-    // -------------------------------------------------------------------------
 
     uint256 public constant BPS_DENOMINATOR = 10_000;
     uint256 public constant USD_MICROS_SCALE = 1_000_000; // $1.00 = 1_000_000
@@ -67,9 +65,7 @@ contract SweepFactory is ReentrancyGuard {
     ///         Only the beneficiary address itself can claim these funds to an alternate address.
     mapping(address => uint256) public pendingEscrow;
 
-    // -------------------------------------------------------------------------
     // Types
-    // -------------------------------------------------------------------------
 
     /// @notice Complete immutable routing and fee commitment hashed into CREATE2 salt.
     struct DepositTerms {
@@ -108,9 +104,7 @@ contract SweepFactory is ReentrancyGuard {
         bool sweepable;
     }
 
-    // -------------------------------------------------------------------------
     // Events
-    // -------------------------------------------------------------------------
 
     event ForwarderDeployed(
         address indexed forwarder,
@@ -168,6 +162,12 @@ contract SweepFactory is ReentrancyGuard {
         uint256 amount
     );
 
+    event UnderpaidRecovered(
+        address indexed forwarder,
+        address indexed recipient,
+        uint256 amount
+    );
+
     event FeeTransferDeferred(
         address indexed forwarder,
         address indexed beneficiary,
@@ -186,9 +186,7 @@ contract SweepFactory is ReentrancyGuard {
         uint256 amount
     );
 
-    // -------------------------------------------------------------------------
     // Errors
-    // -------------------------------------------------------------------------
 
     error ZeroAddress();
     error OnlySelf();
@@ -213,6 +211,8 @@ contract SweepFactory is ReentrancyGuard {
     error NoPendingEscrow();
     error EscrowPullFailed();
     error InvalidPayee();
+    error OnlyRecipient();
+    error DepositSweepable();
 
     // -------------------------------------------------------------------------
     // Constructor (Zero Admin Keys)
@@ -223,19 +223,11 @@ contract SweepFactory is ReentrancyGuard {
         address pinnedToken_,
         uint8 pinnedDecimals_
     ) {
-        if (platformFeeCollector_ == address(0) || pinnedToken_ == address(0)) {
-            revert ZeroAddress();
-        }
-        if (platformFeeCollector_ == address(this)) {
-            revert InvalidPayee();
-        }
-        if (pinnedDecimals_ > MAX_TOKEN_DECIMALS) {
-            revert InvalidDecimals(pinnedDecimals_, MAX_TOKEN_DECIMALS);
-        }
+        if (platformFeeCollector_ == address(0) || pinnedToken_ == address(0)) revert ZeroAddress();
+        if (platformFeeCollector_ == address(this)) revert InvalidPayee();
+        if (pinnedDecimals_ > MAX_TOKEN_DECIMALS) revert InvalidDecimals(pinnedDecimals_, MAX_TOKEN_DECIMALS);
         uint8 actualDecimals = IERC20Metadata(pinnedToken_).decimals();
-        if (actualDecimals != pinnedDecimals_) {
-            revert InvalidDecimals(actualDecimals, pinnedDecimals_);
-        }
+        if (actualDecimals != pinnedDecimals_) revert InvalidDecimals(actualDecimals, pinnedDecimals_);
 
         platformFeeCollector = platformFeeCollector_;
         pinnedToken = pinnedToken_;
@@ -248,14 +240,10 @@ contract SweepFactory is ReentrancyGuard {
     // -------------------------------------------------------------------------
 
     function validateTerms(DepositTerms calldata terms) public view {
-        if (terms.recipient == address(0)) revert ZeroAddress();
-        if (terms.recipient == address(this) || terms.operatorCollector == address(this)) {
-            revert InvalidPayee();
-        }
+        _requireValidRecipient(terms.recipient);
+        if (terms.operatorCollector == address(this)) revert InvalidPayee();
         if (terms.token != pinnedToken) revert InvalidToken(terms.token, pinnedToken);
-        if (terms.expectedDecimals != pinnedDecimals) {
-            revert InvalidDecimals(terms.expectedDecimals, pinnedDecimals);
-        }
+        if (terms.expectedDecimals != pinnedDecimals) revert InvalidDecimals(terms.expectedDecimals, pinnedDecimals);
         if (terms.flatFeeUsdMicros > MAX_PLATFORM_FLAT_USD_MICROS) {
             revert FlatFeeExceedsCap(terms.flatFeeUsdMicros, MAX_PLATFORM_FLAT_USD_MICROS);
         }
@@ -268,15 +256,9 @@ contract SweepFactory is ReentrancyGuard {
         if (terms.operatorCollector == address(0) && terms.operatorFeeBps != 0) {
             revert OperatorFeeWithoutCollector();
         }
-        if (terms.operatorCollector != address(0) && terms.operatorFeeBps == 0) {
-            revert ZeroOperatorFee();
-        }
-        if (terms.flatFeeUsdMicros == 0 && terms.platformFeeBps == 0) {
-            revert ZeroFeeTerms();
-        }
-        if (terms.minGrossAmount == 0) {
-            revert MinGrossRequired();
-        }
+        if (terms.operatorCollector != address(0) && terms.operatorFeeBps == 0) revert ZeroOperatorFee();
+        if (terms.flatFeeUsdMicros == 0 && terms.platformFeeBps == 0) revert ZeroFeeTerms();
+        if (terms.minGrossAmount == 0) revert MinGrossRequired();
     }
 
     /// @notice Computes the domain-separated CREATE2 salt committing every routing & fee term.
@@ -382,18 +364,12 @@ contract SweepFactory is ReentrancyGuard {
 
     function sweep(SweepItem calldata item) external nonReentrant returns (SweepResult memory res) {
         res = _sweepInternal(item, false);
-        if (res.status == STATUS_EMPTY) {
-            revert EmptyBalance(res.forwarder);
-        }
-        if (res.status == STATUS_BELOW_MIN_GROSS) {
-            revert BelowMinGross(res.grossAmount, item.terms.minGrossAmount);
-        }
+        if (res.status == STATUS_EMPTY) revert EmptyBalance(res.forwarder);
+        if (res.status == STATUS_BELOW_MIN_GROSS) revert BelowMinGross(res.grossAmount, item.terms.minGrossAmount);
         if (res.status == STATUS_INSUFFICIENT_FOR_FEES) {
             revert InsufficientForFees(res.grossAmount, res.platformFee + res.operatorFee);
         }
-        if (res.status == STATUS_BELOW_MIN_NET) {
-            revert BelowMinNet(res.netAmount, item.minNetAmount);
-        }
+        if (res.status == STATUS_BELOW_MIN_NET) revert BelowMinNet(res.netAmount, item.minNetAmount);
     }
 
     function sweepMany(
@@ -457,16 +433,18 @@ contract SweepFactory is ReentrancyGuard {
     // -------------------------------------------------------------------------
     // Wrong-Token & Accidental Native Rescue (100% to Merchant Recipient Only)
     // -------------------------------------------------------------------------
+    function _requireValidRecipient(address recipient) private view {
+        if (recipient == address(0)) revert ZeroAddress();
+        if (recipient == address(this)) revert InvalidPayee();
+    }
 
     /// @notice Rescues any ERC-20/BEP-20 OTHER than `pinnedToken` straight to `terms.recipient`.
     function rescueWrongToken(
         DepositTerms calldata terms,
         address wrongToken
     ) external nonReentrant returns (uint256 amount) {
-        validateTerms(terms);
-        if (wrongToken == address(0) || wrongToken == pinnedToken) {
-            revert CannotRescuePinnedToken();
-        }
+        _requireValidRecipient(terms.recipient);
+        if (wrongToken == address(0) || wrongToken == pinnedToken) revert CannotRescuePinnedToken();
         bytes32 salt = deriveSalt(terms);
         address forwarderAddr = Create2.computeAddress(salt, INIT_CODE_HASH, address(this));
         amount = IERC20(wrongToken).balanceOf(forwarderAddr);
@@ -483,7 +461,7 @@ contract SweepFactory is ReentrancyGuard {
 
     /// @notice Rescues accidentally sent native ETH (Base) / BNB (BSC) straight to `terms.recipient`.
     function rescueNative(DepositTerms calldata terms) external nonReentrant returns (uint256 amount) {
-        validateTerms(terms);
+        _requireValidRecipient(terms.recipient);
         bytes32 salt = deriveSalt(terms);
         address forwarderAddr = Create2.computeAddress(salt, INIT_CODE_HASH, address(this));
         amount = forwarderAddr.balance;
@@ -492,6 +470,33 @@ contract SweepFactory is ReentrancyGuard {
         _ensureDeployed(salt, terms);
         DepositForwarder(payable(forwarderAddr)).flushNative(terms.recipient, amount);
         emit NativeRescued(forwarderAddr, terms.recipient, amount);
+    }
+
+    function recoverUnderpaid(DepositTerms calldata terms) external nonReentrant returns (uint256 amount) {
+        validateTerms(terms);
+        bytes32 salt = deriveSalt(terms);
+        address forwarderAddr = Create2.computeAddress(salt, INIT_CODE_HASH, address(this));
+        amount = IERC20(pinnedToken).balanceOf(forwarderAddr);
+        if (amount == 0) revert EmptyBalance(forwarderAddr);
+        if (msg.sender != terms.recipient) revert OnlyRecipient();
+        Quote memory q = quoteSplit(
+            amount, terms.flatFeeUsdMicros, terms.platformFeeBps, terms.operatorCollector, terms.operatorFeeBps
+        );
+        if (amount >= terms.minGrossAmount && q.sweepable) revert DepositSweepable();
+        _ensureDeployed(salt, terms);
+        DepositForwarder forwarder = DepositForwarder(payable(forwarderAddr));
+        // Fees fit: charge exact committed split (minGross waived) so
+        // underpaying never evades fees; only true dust is fee-free.
+        if (q.sweepable && q.platformFee > 0) {
+            _settleShare(forwarder, forwarderAddr, platformFeeCollector, q.platformFee, false);
+        }
+        if (q.sweepable && q.operatorFee > 0) {
+            _settleShare(forwarder, forwarderAddr, terms.operatorCollector, q.operatorFee, false);
+        }
+        amount = _settleShare(
+            forwarder, forwarderAddr, terms.recipient, IERC20(pinnedToken).balanceOf(forwarderAddr), true
+        );
+        emit UnderpaidRecovered(forwarderAddr, terms.recipient, amount);
     }
 
     // -------------------------------------------------------------------------
@@ -580,13 +585,23 @@ contract SweepFactory is ReentrancyGuard {
 
         DepositForwarder forwarder = DepositForwarder(payable(res.forwarder));
         if (res.platformFee > 0) {
-            _settleFee(forwarder, res.forwarder, platformFeeCollector, res.platformFee);
+            res.platformFee = _settleShare(
+                forwarder, res.forwarder, platformFeeCollector, res.platformFee, false
+            );
         }
         if (res.operatorFee > 0) {
-            _settleFee(forwarder, res.forwarder, terms.operatorCollector, res.operatorFee);
+            res.operatorFee = _settleShare(
+                forwarder, res.forwarder, terms.operatorCollector, res.operatorFee, false
+            );
         }
 
-        uint256 arrivedNet = _settleRecipient(forwarder, res.forwarder, terms.recipient);
+        uint256 remainingNet = IERC20(pinnedToken).balanceOf(res.forwarder);
+        uint256 arrivedNet = _settleShare(
+            forwarder, res.forwarder, terms.recipient, remainingNet, true
+        );
+        if (item.minNetAmount > 0 && arrivedNet < item.minNetAmount) {
+            revert BelowMinNet(arrivedNet, item.minNetAmount);
+        }
         res.netAmount = arrivedNet;
 
         res.status = STATUS_SWEPT;
@@ -603,47 +618,32 @@ contract SweepFactory is ReentrancyGuard {
         );
     }
 
-    /// @notice Transfers a fee share to `collector`, escrowing exact arrived delta if blocked.
-    function _settleFee(
+    /// @notice Transfers `amount` to `payee`, returning exact arrived delta (or escrowing if blocked).
+    function _settleShare(
         DepositForwarder forwarder,
         address forwarderAddr,
-        address collector,
-        uint256 amount
-    ) private {
-        if (forwarder.tryFlushToken(pinnedToken, collector, amount)) {
-            return;
+        address payee,
+        uint256 amount,
+        bool isRecipient
+    ) private returns (uint256 arrived) {
+        uint256 beforeBal = IERC20(pinnedToken).balanceOf(payee);
+        if (forwarder.tryFlushToken(pinnedToken, payee, amount)) {
+            arrived = IERC20(pinnedToken).balanceOf(payee) - beforeBal;
+            if (arrived == 0) revert InsufficientNetArrival(0);
+            return arrived;
         }
         uint256 beforeEscrow = IERC20(pinnedToken).balanceOf(address(this));
         if (!forwarder.tryFlushToken(pinnedToken, address(this), amount)) {
             revert EscrowPullFailed();
         }
-        uint256 arrived = IERC20(pinnedToken).balanceOf(address(this)) - beforeEscrow;
+        arrived = IERC20(pinnedToken).balanceOf(address(this)) - beforeEscrow;
         if (arrived == 0) revert InsufficientNetArrival(0);
-        pendingEscrow[collector] += arrived;
-        emit FeeTransferDeferred(forwarderAddr, collector, arrived);
-    }
-
-    /// @notice Transfers remaining balance to `recipient`, falling back to pull-escrow if blocked.
-    function _settleRecipient(
-        DepositForwarder forwarder,
-        address forwarderAddr,
-        address recipient
-    ) private returns (uint256 arrivedNet) {
-        uint256 remainingNet = IERC20(pinnedToken).balanceOf(forwarderAddr);
-        uint256 beforeBal = IERC20(pinnedToken).balanceOf(recipient);
-        if (forwarder.tryFlushToken(pinnedToken, recipient, remainingNet)) {
-            arrivedNet = IERC20(pinnedToken).balanceOf(recipient) - beforeBal;
-            if (arrivedNet == 0) revert InsufficientNetArrival(0);
-            return arrivedNet;
+        pendingEscrow[payee] += arrived;
+        if (isRecipient) {
+            emit RecipientTransferDeferred(forwarderAddr, payee, arrived);
+        } else {
+            emit FeeTransferDeferred(forwarderAddr, payee, arrived);
         }
-        uint256 beforeEscrow = IERC20(pinnedToken).balanceOf(address(this));
-        if (!forwarder.tryFlushToken(pinnedToken, address(this), remainingNet)) {
-            revert EscrowPullFailed();
-        }
-        arrivedNet = IERC20(pinnedToken).balanceOf(address(this)) - beforeEscrow;
-        if (arrivedNet == 0) revert InsufficientNetArrival(0);
-        pendingEscrow[recipient] += arrivedNet;
-        emit RecipientTransferDeferred(forwarderAddr, recipient, arrivedNet);
     }
 
     /// @notice Allows a previously blocked payee to pull their deferred escrow to any alternate address.
