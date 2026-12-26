@@ -214,8 +214,23 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   fee and operator fee again. Integrators must use a fresh `orderId` (hence
   a fresh deposit address) for a new order and must not reuse terms expecting
   the flat fee to be waived.
+- **Ensures:** `C10.E3`: multiple partial deposits to the same deposit address
+  before a sweep accumulate until `grossAmount >= minGrossAmount`, and
+  sweeping once charges the flat fee exactly once plus bps fees on the total
+  accumulated gross, paying exact platform, operator, and merchant amounts;
+  after a sweep completes, a new partial deposit cycle to the same address is
+  a new sweep that waits below `minGrossAmount` (`minGrossAmount - 1`
+  reverts `BelowMinGross`) and charges the flat fee again once
+  `minGrossAmount` is reached
+  → `test_PartialDepositsMultiInstallmentChargesFlatOnceAndExactSplits`,
+  `test_PartialCycleBoundaryAfterSweepChargesFlatAgain`
 - **Forbidden:** flat fee charged twice for one order
   → `test_PartialPaymentsPayFlatFeeOnce`
+- **Failure/Rollback:** `C10.F1`: any `sweep()` or `sweepMany()` attempt
+  between partial deposits while `grossAmount < minGrossAmount` fails
+  (`BelowMinGross` / `STATUS_BELOW_MIN_GROSS`), transfers zero tokens, leaves
+  the forwarder balance intact, and does not consume or charge the flat fee
+  → `test_SweepAttemptBetweenPartialsDoesNotConsumeFlatFee`
 
 ### C11. Real adversarial and parity evidence `[OPEN]`
 - **Invariants:** `C11.I1`: non-reentrancy is proven by an actual reentrancy
