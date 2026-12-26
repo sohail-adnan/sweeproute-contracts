@@ -236,6 +236,13 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
 - **Invariants:** `C12.I1`: quality baseline counts and file-line caps are diffed against `origin/main` in CI and may only ratchet down; raising or removing any cap/count fails CI with no marker or commit-message exception in the gate code — an owner-approved rebaseline must change this clause and the gate in the same reviewed PR, never silently raise `quality-baseline.json`. Root `rustfmt.toml`/`clippy.toml`/`deny.toml` govern nested crates too (rustfmt parent search, `CLIPPY_CONF_DIR`, `cargo deny --config`) → `ci_rust_quality_gate`
 - **Failure/Rollback:** `C12.F1`: a quality-gate failure blocks merge; fix code or split modules, never weaken the gate to fit the change → `ci_rust_quality_gate`
 
+### C13. Secrets standard: vault only, scan gate (STD secrets, core CORE-11)
+- **Path:** `docs/SECRETS.md` (verbatim in all four repos), `.gitleaks.toml`, `.github/workflows/ci.yml`
+- **Ensures:** `C13.E1`: every secret value lives only in a platform vault (GitHub Actions secrets / GitHub Environments for deploy, Cloudflare secrets for the Worker, operator secret manager for a self-hosted node); no secret value appears in code, config, docs, tests, prompts, or logs, `.env.example`/`wrangler.toml` carry placeholders only, missing secrets fail closed, and errors/logs name the reference only, never the value (full text `docs/SECRETS.md`) → `ci_secret_scan_gitleaks`
+- **Ensures:** `C13.E2`: CI step `ci_secret_scan_gitleaks` runs pinned, checksum-verified gitleaks v8.30.1 over full history and the working tree with `--redact=100` and fails on any finding; the identical `.gitleaks.toml` allowlist holds only the documented false positives in `docs/SECRETS.md`, matched by narrow line shape, never a whole path → `ci_secret_scan_gitleaks`
+- **Forbidden:** `C13.E3`: disabling GitHub secret scanning or push protection, weakening the scan gate, or adding an undocumented allowlist entry; a secret that ever touches the repo or a log is rotated/revoked first and only then removed, reported redacted by location and type only → `ci_secret_scan_gitleaks`
+- **Failure/Rollback:** `C13.F1`: a scan finding blocks merge; rotate the exposed value, remove it, and never weaken the gate or allowlist to make the finding pass → `ci_secret_scan_gitleaks`
+
 ## Factory Amendment 2026-12-25 (Sohail) — binding on Muse and Antigravity
 
 - This file and every user story in this repository are contractually
