@@ -68,6 +68,24 @@ jobs:
           forge build --sizes
           forge test -vv
 
+      - name: ci_gas_snapshot_budget
+        run: |
+          forge snapshot --match-test 'test_SweepMany_GasMeasuredAndCapped|test_SweepAlwaysPaysPlatformAndOperator|test_ExactOnceSweep_SecondSweepRevertsEmpty' --snap /tmp/gas-generated.txt
+          echo "generated gas snapshot:"
+          cat /tmp/gas-generated.txt
+          diff -u .gas-snapshot /tmp/gas-generated.txt
+
+      - name: ci_fuzz_runs_floor
+        run: |
+          python3 - <<'PYEOF'
+          import re, sys
+          text = open("foundry.toml").read()
+          m = re.search(r"(?ms)^\[fuzz\].*?^runs\s*=\s*(\d+)", text)
+          runs = int(m.group(1)) if m else 0
+          print(f"fuzz runs configured: {runs} (floor 2048)")
+          sys.exit(0 if runs >= 2048 else 1)
+          PYEOF
+
       - name: ci_relayer_anvil_e2e_probe
         run: python3 relayer/test_relayer_e2e.py
 

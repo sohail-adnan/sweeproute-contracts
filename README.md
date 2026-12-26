@@ -48,3 +48,9 @@ CHAIN=bsc-testnet PRIVATE_KEY=0x<ephemeral-testnet-key> ./scripts/testnet-e2e.sh
 ```
 Evidence (addresses, tx hashes, balances before/after) is written to
 `e2e-evidence.json`. `CHAIN=anvil` runs the identical flow locally.
+
+## Vendored libraries and root Rust configuration (decision, 2026-12-27)
+
+The vendored `lib/` tree is kept whole on purpose, and pruning the files that no import reaches today was rejected for this release. The checkout has 384 files and the vendored tree has 335 of them, while the production contracts are only two files, so the size cost is real and is stated plainly here. The reason to keep the whole tree is reproducibility: clause `C16` mandates a vendored fresh-clone build with a pinned licence inventory in `docs/LICENCES.md`, a pruned tree turns the next OpenZeppelin or forge-std upgrade into a manual file-by-file diff instead of a clean vendor refresh, and an independent contract audit must be able to rebuild the exact audited tree from a fresh clone with zero extra steps. The prune may be revisited only in a clause-first pull request that keeps the reachable files plus both licence files, names the pruned set and the exact upstream revisions in the licence inventory, and proves the fresh-clone build and test on the exact head.
+
+The root `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, and `deny.toml` files are also kept on purpose even though this repository has zero Rust code today. Clause `C12.I1` mandates those root files so that they govern any nested Rust crate the moment Rust code lands, and the quality gate fails if any of them is deleted. Removing them would weaken a binding clause for a four-file saving, so the removal was rejected with that evidence.
