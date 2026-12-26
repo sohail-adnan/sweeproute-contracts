@@ -248,10 +248,8 @@ contract SweepFactory is ReentrancyGuard {
     // -------------------------------------------------------------------------
 
     function validateTerms(DepositTerms calldata terms) public view {
-        if (terms.recipient == address(0)) revert ZeroAddress();
-        if (terms.recipient == address(this) || terms.operatorCollector == address(this)) {
-            revert InvalidPayee();
-        }
+        _requireValidRecipient(terms.recipient);
+        if (terms.operatorCollector == address(this)) revert InvalidPayee();
         if (terms.token != pinnedToken) revert InvalidToken(terms.token, pinnedToken);
         if (terms.expectedDecimals != pinnedDecimals) {
             revert InvalidDecimals(terms.expectedDecimals, pinnedDecimals);
@@ -457,16 +455,18 @@ contract SweepFactory is ReentrancyGuard {
     // -------------------------------------------------------------------------
     // Wrong-Token & Accidental Native Rescue (100% to Merchant Recipient Only)
     // -------------------------------------------------------------------------
+    function _requireValidRecipient(address recipient) private view {
+        if (recipient == address(0)) revert ZeroAddress();
+        if (recipient == address(this)) revert InvalidPayee();
+    }
 
     /// @notice Rescues any ERC-20/BEP-20 OTHER than `pinnedToken` straight to `terms.recipient`.
     function rescueWrongToken(
         DepositTerms calldata terms,
         address wrongToken
     ) external nonReentrant returns (uint256 amount) {
-        validateTerms(terms);
-        if (wrongToken == address(0) || wrongToken == pinnedToken) {
-            revert CannotRescuePinnedToken();
-        }
+        _requireValidRecipient(terms.recipient);
+        if (wrongToken == address(0) || wrongToken == pinnedToken) revert CannotRescuePinnedToken();
         bytes32 salt = deriveSalt(terms);
         address forwarderAddr = Create2.computeAddress(salt, INIT_CODE_HASH, address(this));
         amount = IERC20(wrongToken).balanceOf(forwarderAddr);
@@ -483,7 +483,7 @@ contract SweepFactory is ReentrancyGuard {
 
     /// @notice Rescues accidentally sent native ETH (Base) / BNB (BSC) straight to `terms.recipient`.
     function rescueNative(DepositTerms calldata terms) external nonReentrant returns (uint256 amount) {
-        validateTerms(terms);
+        _requireValidRecipient(terms.recipient);
         bytes32 salt = deriveSalt(terms);
         address forwarderAddr = Create2.computeAddress(salt, INIT_CODE_HASH, address(this));
         amount = forwarderAddr.balance;
