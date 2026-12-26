@@ -360,3 +360,11 @@ another repo is stated as non-conforming, never claimed as parity.
   → `ci_verify_contract_clauses`
 - **Failure/Rollback:** `C14.F1`: weakening either gate, deleting the Done-gate workflow, or removing an OPEN marker without proof at the exact head to make a check pass is a contract failure; restore the gate and the marker, and only an explicit owner-approved removal or weakening marker naming the clause exempts it
   → `ci_verify_contract_clauses`
+
+### C16. Vendored dependency pinning & licence inventory (Issue #17)
+- **Ensures:** `C16.E1`: all Solidity dependencies in `lib/`, `remappings.txt`, and `foundry.toml` (including `solc_version` and any `[dependencies]`) are pinned (vendored in git or exact commit/version, never floating `*`, `^`, `~`, `latest`, `main`, or `master`)
+  → `ci_dependency_pin_and_licence_audit`
+- **Ensures:** `C16.E2`: `docs/LICENCES.md` inventories every dependency in `lib/` and `remappings.txt` with its exact version/rev, licence, and source
+  → `ci_dependency_pin_and_licence_audit`
+- **Failure/Rollback:** `C16.F1`: an unpinned or floating dependency, an unmapped `lib/` directory, a missing `LICENSE*` file, or a missing `docs/LICENCES.md` entry fails the CI probe and self-test fixtures
+  → `ci_dependency_pin_and_licence_audit`
