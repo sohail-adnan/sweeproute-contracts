@@ -139,6 +139,18 @@ This amendment is owner-approved contract text. It supersedes any earlier clause
   `netAmount == 0`), never returned as a successful zero-fee split
   → `test_FeeRoundingNeverZeroesPlatformOrOperator`,
   `testFuzz_QuoteSplit_FeeRoundingNeverZero`
+- **Ensures:** `C7.E3`: across 6- and 18-decimal tokens, platform bps tiers
+  `100..10`, and `$1.00` flat fee (`1_000_000` micros), every sweepable
+  gross yields `platformFee == flatFee + ceil(gross * platformFeeBps / 10_000)`
+  with `platformFee > 0`, `platformFee < gross`, and exact
+  `netAmount == gross - platformFee - operatorFee`; rounding boundaries
+  (`gross * bps` divisible by `10_000` vs `+1 wei`) step by at most 1
+  unit and never round to zero; tiny gross where `fees >= gross` is
+  unsweepable (`sweepable == false`) and reverts `InsufficientForFees` on
+  `sweep` rather than executing a zero-fee sweep
+  → `test_FeeRoundingNeverZero_Decimals6And18_TiersAndFlat`,
+  `test_FeeRoundingNeverZero_BoundaryAndTinyGross`,
+  `testFuzz_FeeRoundingNeverZero_Decimals6And18`
 - **Invariants:** `C7.I1`: for all amounts and fee inputs within caps, a
   sweepable quote satisfies `platformFee + operatorFee + netAmount == gross`
   exactly with `netAmount > 0`; a non-sweepable quote has `netAmount == 0`
