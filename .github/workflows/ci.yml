@@ -93,5 +93,8 @@ jobs:
             echo "NOTE: no Cargo.toml anywhere in repo; Python ratchet (quality_gate.py) is sole enforcement today."
           fi
 
+      - name: ci_golden_vector_cross_check
+        run: python3 scripts/check_golden_vectors.py
+
       - name: ci_verify_contract_clauses
         run: python3 scripts/verify_contracts.py --base-ref origin/main
