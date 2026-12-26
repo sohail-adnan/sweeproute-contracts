@@ -93,7 +93,7 @@ def main() -> int:
                 [
                     forge,
                     "create",
-                    "test/SweepFactory.t.sol:MockToken",
+                    "test/SweepFactoryBase.t.sol:MockToken",
                     "--rpc-url",
                     RPC_URL,
                     "--private-key",
