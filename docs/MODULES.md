@@ -24,6 +24,7 @@ order contracts first, then core, then node and cloud together.
 | `src/DepositForwarder.sol` | 54 | 1,704 bytes | C1, C2 | OpenZeppelin `SafeERC20` | Immutable zero-storage forwarder deployed counterfactually by CREATE2. Only its deploying factory can flush funds, and its creation code hash is the single pinned `INIT_CODE_HASH`. |
 | `script/Deploy.s.sol` | 203 | not deployed | C9, C16 | Foundry script cheatcodes, `SweepFactory` | Deploy ceremony. It refuses misconfiguration and verifies the deployed factory against the pinned hash and address. |
 | `script/TestnetMockStablecoin.sol` | 39 | testnet only | C6 | OpenZeppelin `ERC20` | Testnet mock token. It is never a production dependency and must never be pinned as a production token. |
+| `relayer/gas_only_relayer.py` | 168 | not deployed | C18 | stdlib only | Gas-only relayer. It validates the chain, allowlisted factory, zero value, `sweepMany` selector and batch `minNetAmount`, then signs only `sweepMany` transactions with `cast`; it holds no node keys and is never a contract. |
 | `golden-vectors.json` | 111 | not deployed | C11, C17, STD-2, STD-3 | checked by `scripts/check_golden_vectors.py` | The single golden file for constants, the chain and token registry, the salt, deposit address and calldata vector, the fee vectors and the sweep status codes. Core mirrors these values once and node and cloud consume core. |
 
 Sizes are from `forge build --sizes` with solc 0.8.24, the Paris EVM

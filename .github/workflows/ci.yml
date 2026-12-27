@@ -92,6 +92,7 @@ jobs:
       - name: ci_rust_quality_gate
         run: |
           python3 scripts/quality_gate.py --self-test
+          python3 -m unittest scripts.test_quality_gate_contract
           python3 scripts/quality_gate.py --base-ref origin/main
           CARGO_TOMLS="$(find . -name Cargo.toml -not -path './target/*' -not -path './lib/*' -not -path './out/*' -not -path './cache/*' -not -path './broadcast/*')"
           if [ -n "$CARGO_TOMLS" ]; then

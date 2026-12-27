@@ -166,6 +166,18 @@ def run_gate(root: pathlib.Path, verbose: bool = True, base_ref: str | None = No
 
     sol_files = sorted(p for p in root.rglob("*.sol") if not in_excluded(p))
     rs_files = sorted(p for p in root.rglob("*.rs") if not in_excluded(p))
+    production_files: list[pathlib.Path] = []
+    for prod_dir in ("src", "script"):
+        if (root / prod_dir).is_dir():
+            production_files.extend(p for p in (root / prod_dir).rglob("*.sol") if not in_excluded(p))
+    for prod_dir in ("scripts", "relayer"):
+        if (root / prod_dir).is_dir():
+            production_files.extend(
+                p
+                for p in (root / prod_dir).rglob("*.py")
+                if not in_excluded(p) and not p.name.startswith("test_")
+            )
+    production_files = sorted(set(production_files))
 
     file_caps = base.get("file_line_caps", {})
     for p in sol_files:
@@ -179,6 +191,15 @@ def run_gate(root: pathlib.Path, verbose: bool = True, base_ref: str | None = No
 
     tot = {k: 0 for k in PATTERNS}
     dup_windows: dict[str, int] = {}
+
+    def record_dup_windows(text: str) -> None:
+        cleaned = strip_comments_and_strings(text)
+        norm = [re.sub(r"\s+", "", l) for l in cleaned.splitlines()]
+        norm = [l for l in norm if len(l) > 12 and not l.startswith("//")]
+        for i in range(max(0, len(norm) - 9)):
+            h = hashlib.sha256("\n".join(norm[i : i + 10]).encode()).hexdigest()
+            dup_windows[h] = dup_windows.get(h, 0) + 1
+
     for p in rs_files:
         rel = p.relative_to(root).as_posix()
         text = p.read_text(errors="replace")
@@ -190,11 +211,34 @@ def run_gate(root: pathlib.Path, verbose: bool = True, base_ref: str | None = No
         prod = strip_cfg_test_blocks(cleaned)
         for k, pat in PATTERNS.items():
             tot[k] += len(re.findall(pat, prod))
-        norm = [re.sub(r"\s+", "", l) for l in cleaned.splitlines()]
-        norm = [l for l in norm if len(l) > 12 and not l.startswith("//")]
-        for i in range(max(0, len(norm) - 9)):
-            h = hashlib.sha256("\n".join(norm[i : i + 10]).encode()).hexdigest()
-            dup_windows[h] = dup_windows.get(h, 0) + 1
+        record_dup_windows(text)
+
+    for p in production_files:
+        record_dup_windows(p.read_text(errors="replace"))
+
+    docs_path = root / "docs/MODULES.md"
+    if not docs_path.is_file():
+        errors.append("missing docs/MODULES.md (C17.E3 production module inventory)")
+    else:
+        docs_text = docs_path.read_text(errors="replace")
+        docs_lower = " ".join(docs_text.lower().split())
+        for phrase in ("immutable", "no runtime feature flag"):
+            if phrase not in docs_lower:
+                errors.append(f"docs/MODULES.md missing required statement: {phrase!r}")
+        doc_modules: list[pathlib.Path] = []
+        for base_name in ("src", "script"):
+            if (root / base_name).is_dir():
+                doc_modules.extend(p for p in (root / base_name).rglob("*.sol") if not in_excluded(p))
+        if (root / "relayer").is_dir():
+            doc_modules.extend(
+                p
+                for p in (root / "relayer").rglob("*.py")
+                if not in_excluded(p) and not p.name.startswith("test_")
+            )
+        for p in sorted(set(doc_modules)):
+            rel = p.relative_to(root).as_posix()
+            if rel not in docs_text:
+                errors.append(f"docs/MODULES.md missing production module {rel} (C17.E3)")
 
     for k, v in tot.items():
         cap = base.get("production_counts", {}).get(k, 0)
@@ -239,6 +283,11 @@ def self_test() -> None:
         dup_block = "\n".join([f"let value_var_{i} = compute_something({i});" for i in range(12)])
         (root / "src/a.rs").write_text(dup_block + "\n")
         (root / "src/b.rs").write_text(dup_block + "\n")
+        (root / "docs").mkdir()
+        (root / "docs/MODULES.md").write_text(
+            "Deployed contracts are immutable and have no runtime feature flag.\n"
+            "| `src/Big.sol` | 6 | not deployed | C1 | stdlib | test |\n"
+        )
 
         errs = run_gate(root, verbose=False)
         joined = "\n".join(errs)
@@ -247,6 +296,28 @@ def self_test() -> None:
         assert "production unsafe: 1 > baseline 0" in joined, f"missed unsafe: {joined}"
         assert "duplicated 10-line windows" in joined, f"missed duplicate window: {joined}"
         assert "sub/Cargo.toml" in joined, f"missed nested Cargo.toml: {joined}"
+
+    # Verify duplicated production Solidity is caught by the extended duplication gate
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        for name in ["rustfmt.toml", "clippy.toml", "rust-toolchain.toml", "deny.toml"]:
+            (root / name).write_text("")
+        (root / "quality-baseline.json").write_text(json.dumps({
+            "production_counts": {"unwrap": 0, "expect": 0, "panic": 0, "todo": 0, "unsafe": 0},
+            "file_line_caps": {},
+            "duplicate_10line_windows": 0,
+        }))
+        (root / "src").mkdir()
+        sol_dup = "\n".join([f"uint256 value_{i} = computeSomething({i});" for i in range(12)]) + "\n"
+        (root / "src/a.sol").write_text(sol_dup)
+        (root / "src/b.sol").write_text(sol_dup)
+        (root / "docs").mkdir()
+        (root / "docs/MODULES.md").write_text(
+            "Deployed contracts are immutable and have no runtime feature flag.\n"
+            "`src/a.sol`\n`src/b.sol`\n"
+        )
+        serrs = "\n".join(run_gate(root, verbose=False))
+        assert "duplicated 10-line windows" in serrs, f"missed duplicated .sol window: {serrs}"
 
     # Verify baseline base-diff catches raised caps, raised counts, and removed entries
     old = {"production_counts": {"unwrap": 0}, "file_line_caps": {"src/A.sol": 100}, "duplicate_10line_windows": 0}
