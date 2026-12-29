@@ -441,3 +441,22 @@ another repo is stated as non-conforming, never claimed as parity.
   → `ci_verify_contract_clauses`
 - **Failure/Rollback:** `C18.F1`: deleting the gas snapshot, lowering the fuzz floor, or removing the open-P0 Done check to make a gate pass is a contract failure; restore the snapshot, the floor, and the check, and update the snapshot only in a reviewed pull request that states the measured gas change and its cause
   → `ci_gas_snapshot_budget`, `ci_fuzz_runs_floor`
+
+### C19. Contract wallet: one wallet per party, bound by the same published rules (Sohail, 2026-12-29)
+- **Path:** `WalletFactory` (`src/WalletFactory.sol`), `PartyWallet` (`src/PartyWallet.sol`)
+- **Requires:**
+  - `C19.R1`: `createWallet` refuses a zero owner key, recovery key, fee poster, or fee factory, refuses `hardCap == 0` or `sweepCap > hardCap`, and refuses a second wallet for a `partyId` that already has one → `test_FactoryRefusesSecondWalletForParty`, `test_FactoryRejectsZeroKeysAndBadCaps`
+  - `C19.R2`: A fee claim may be posted only by the wallet's immutable `feePoster`, and each `claimId` may be posted exactly once → `test_FeeClaimReplayAndPosterGuards`
+- **Ensures:**
+  - `C19.E1`: The wallet address for a party commits only `partyId` and the owner key in its CREATE2 salt and carries no chain-specific constructor value, so the identical deployment on the Base shape (chain id 8453) and the BSC shape (chain id 56) issues the identical wallet address → `test_WalletAddressOnBaseShape`, `test_WalletAddressOnBscShape`
+  - `C19.E2`: The wallet is the party's single settlement destination: it receives token settlements and native coin, holds the stablecoin fee balance and the native gas float in the same wallet, and the owner key can pay vendors and move native coin from it → `test_WalletReceivesSettlementAndPaysVendor`
+  - `C19.E3`: Every fee claim, whether it settles a crypto payment or a confirmed fiat payment, is priced by the existing `SweepFactory.quoteSplit` of the chain's deposit factory (USD 1.00 flat plus 1.00% platform fee and the operator tier, caps enforced there), and `PartyWallet` contains no second fee implementation; the quoted platform and operator amounts are exactly what accrues → `test_FeeClaimMatchesSweepFactoryQuote`
+  - `C19.E4`: Accrued fees are a first charge on the fee-token balance: the transferable balance is the held balance minus total accrued fees, and accrued amounts are recorded per claim id at posting time → `test_FeeClaimMatchesSweepFactoryQuote`, `test_PlatformSweepAtCapAndOperatorCollect`
+  - `C19.E5`: Once the accrued platform share reaches the wallet's immutable `sweepCap`, anyone may sweep it to the immutable platform collector; below the cap only the owner key or the fee poster may settle early, and the accrued operator share is collectable only to the immutable operator payee → `test_PlatformSweepAtCapAndOperatorCollect`, `test_BelowCapSweepNeedsOwnerOrPoster`
+  - `C19.E6`: The owner key can rotate control to a fresh address at any time (key export), and the recovery key named at creation can rotate a lost owner key; no other caller can rotate → `test_OwnerRotationAndRecovery`
+- **Invariants:**
+  - `C19.I1`: While total accrued fees exceed the wallet's immutable `hardCap`, every outgoing token or native transfer reverts, and fee settlement (platform sweep and operator collection) is never blocked by the pause, so settling always clears it → `test_HardCapPausesOutgoingUntilSettled`
+  - `C19.I2`: No key other than the wallet's own owner key can transfer funds out, and the factory holds no funds and cannot move wallet funds or change an issued wallet's rules after creation → `test_StrangerCannotTransfer`, `ci_static_no_admin_or_oracle`
+- **Forbidden Outcomes:**
+  - A fee claim can never be charged twice for the same invoice, raised above the deposit factory's caps, redirected to a different collector or payee, or used to block settlement while blocking nothing else → `test_FeeClaimReplayAndPosterGuards`, `test_PlatformSweepAtCapAndOperatorCollect`, `test_HardCapPausesOutgoingUntilSettled`
+- **Failure / Rollback:** `C19.F1`: A claim from a stranger, a replayed claim id, a below-cap sweep by a stranger, an over-cap transfer during the pause, or a rotation by a stranger reverts with zero state mutation → `test_FeeClaimReplayAndPosterGuards`, `test_BelowCapSweepNeedsOwnerOrPoster`, `test_HardCapPausesOutgoingUntilSettled`, `test_OwnerRotationAndRecovery`
