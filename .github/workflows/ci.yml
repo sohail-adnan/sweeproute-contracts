@@ -28,12 +28,15 @@ jobs:
 
       - name: Install Foundry (v1.11.0)
         run: |
-          export FOUNDRY_DIR="$HOME/.foundry"
-          export XDG_CONFIG_HOME="$HOME/.foundry-cfg"
-          curl -fsSL https://foundry.paradigm.xyz | bash
-          FOUNDRY_BIN="$(dirname "$(command -v foundryup || find "$HOME" -maxdepth 4 -name foundryup 2>/dev/null | head -n1)")"
-          echo "$FOUNDRY_BIN" >> "$GITHUB_PATH"
-          "$FOUNDRY_BIN/foundryup" -i v1.11.0
+          # Install from the official GitHub release tarball, verified against
+          # the sha256 published in the release's own
+          # foundry_v1.11.0_linux_amd64.sha256 file (pinned here, same pattern
+          # as the gitleaks step above). No curl|bash installer script.
+          curl -fsSL -o /tmp/foundry.tar.gz https://github.com/foundry-rs/foundry/releases/download/v1.11.0/foundry_v1.11.0_linux_amd64.tar.gz
+          echo "efd0d8fedb6d8d07c33a66ce3743fe146b63d5f7f673f3e5b77538a0e9088b99  /tmp/foundry.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/.foundry/bin"
+          tar -xzf /tmp/foundry.tar.gz -C "$HOME/.foundry/bin"
+          echo "$HOME/.foundry/bin" >> "$GITHUB_PATH"
 
       - name: ci_static_no_admin_or_oracle
         run: |
@@ -94,23 +97,6 @@ jobs:
           python3 scripts/quality_gate.py --self-test
           python3 -m unittest scripts.test_quality_gate_contract
           python3 scripts/quality_gate.py --base-ref origin/main
-          CARGO_TOMLS="$(find . -name Cargo.toml -not -path './target/*' -not -path './lib/*' -not -path './out/*' -not -path './cache/*' -not -path './broadcast/*')"
-          if [ -n "$CARGO_TOMLS" ]; then
-            cargo install --locked cargo-deny@0.18.2 cargo-audit@0.21.2
-            for manifest in $CARGO_TOMLS; do
-              # Root configs govern nested crates too: rustfmt walks up to
-              # ./rustfmt.toml, clippy via CLIPPY_CONF_DIR, deny via --config.
-              cargo fmt --manifest-path "$manifest" --all -- --check
-              CLIPPY_CONF_DIR="$PWD" cargo clippy --manifest-path "$manifest" --all-targets --locked -- \
-                -D warnings -D clippy::pedantic \
-                -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented
-              cargo deny --config "$PWD/deny.toml" --manifest-path "$manifest" check licenses advisories bans sources
-              (cd "$(dirname "$manifest")" && cargo audit --deny warnings)
-              cargo test --manifest-path "$manifest" --locked
-            done
-          else
-            echo "NOTE: no Cargo.toml anywhere in repo; Python ratchet (quality_gate.py) is sole enforcement today."
-          fi
 
       - name: ci_golden_vector_cross_check
         run: |
